@@ -41,10 +41,11 @@ Result:
 - `total`, `offset`, `truncated`: paging.
 - `guide`: `{ active }`, or when a mask exists `{ active, maskId, step, holeRect, targetId }`.
 
-Guide detection: a mask is an active raycast-target Graphic whose type implements `ICanvasRaycastFilter`,
-is outside `UnityEngine*` / `TMPro` / `Unity.*` namespaces, and covers at least 80% of the screen.
-The topmost such mask wins. Its filter is asked on a `step` grid plus every control centre;
-points it lets through form `holeRect` (precision +-step). `targetId` is the smallest `hitTop` control whose centre passes.
+Guide detection: a mask is an active raycast-target Graphic on a blocking layer (>= 80% screen coverage)
+carrying either a standalone non-engine (`UnityEngine*` / `TMPro` / `Unity.*`) enabled `ICanvasRaycastFilter` component
+or a non-engine `Graphic` subclass that overrides `IsRaycastLocationValid`.
+All active `ICanvasRaycastFilter` components on the mask object are probed on a `step` grid plus every control centre;
+points that pass through form `holeRect` (precision +-step). `targetId` is the smallest `hitTop` control whose centre passes.
 `holeRect=null` means the mask blocks everything.
 
 ## GET /ui/hit?x=&y=
@@ -62,13 +63,14 @@ It is stable for authored panels; list cells are stable only while the list cont
 
 ## POST /ui/act
 
-Body: `{ "id": "<node id>", "action": "click" | "drag", "at": {x,y}?, "to": {x,y}?, "steps": int?, "iid": int? }`.
-`action` defaults to `click`; `drag` requires `to`; `steps` (1..120, default 8) is the number of drag events; `at` is a press point inside the control (default: its centre).
-`iid` (the node's `iid` from the same snapshot) picks one object when an id is shared by same-named roots in different scenes.
+Body: `{ "id": "<node id>", "action": "click" | "drag", "at": {x,y}?, "to": {x,y}?, "toId": "<dest id>"?, "toIid": int?, "steps": int?, "iid": int? }`.
+Live uGUI requests run inside the PlayMode frame dispatcher (`gameFrame: true`) so `Screen.width`/`height` and raycasts match `/ui/snapshot` and `/ui/hit`.
+`action` defaults to `click`; `drag` requires either `to` or `toId` (mutually exclusive; `toIid` requires `toId`); `steps` (1..120, default 8) is the number of drag events; `at` is a press point inside the control (default: its centre).
+`iid` / `toIid` (the node's `iid` from the same snapshot) picks one object when an id is shared by same-named roots in different scenes.
 JSON `null` means absent; any other non-numeric value is an error naming the key.
 
-Before injecting, the hit at the press point is recomputed with the same rules as `snapshot`.
-The request is refused with `ok: true`, `acted: false`, `reason`, `message` when a real touch could not reach the control:
+Before pressing the source control, both the source press point and drag destination (`to` bounds or `toId` visible clipped centre and raycast) are validated with the same rules as `snapshot`.
+The request is refused with `ok: true`, `acted: false`, `reason`, `message` (leaving zero pointer events dispatched) when a real touch could not reach the source or destination:
 
 | reason | meaning |
 |---|---|
@@ -80,8 +82,11 @@ The request is refused with `ok: true`, `acted: false`, `reason`, `message` when
 | `offscreen` / `outside_target` | press point outside the screen, or `at` outside the control |
 | `no_hit` / `covered` | nothing hit, or another control is on top (`coveredBy` names it) |
 | `no_handler` / `no_drag_handler` | no pointer-down/click (or drag) handler on the hit object or its parents |
+| `to_not_found` / `to_ambiguous` / `to_not_ui` | drag destination `toId` (and optional `toIid`) missing, non-unique, or lacks `RectTransform` |
+| `to_offscreen` | raw `to` outside screen bounds, or `toId` visible/clipped rect empty or offscreen |
+| `to_covered` | raycast at `toId` destination did not hit destination, descendant, or unclipped ancestor container (`toCoveredBy` names top hit) |
 
-On success: `acted: true`, `at`, `top`, `pressHandler`, `clickHandler` (null when the click was not delivered), and for drags `dragHandler`, `dragged` (false when the move stayed under the drag threshold), `to`, `release`.
+On success: `acted: true`, `at`, `top`, `pressHandler`, `clickHandler` (null when the click was not delivered), and for drags `dragHandler`, `dropHandler` (resolved `IDropHandler` semantic ID or null), `dragged` (false when the move stayed under the drag threshold), `to`, `toId` (when supplied), `release`.
 Visibility (CanvasGroup alpha) is not checked: raycasts ignore alpha, so a transparent control still takes a real touch.
 Malformed parameters are errors (`ok: false`).
 

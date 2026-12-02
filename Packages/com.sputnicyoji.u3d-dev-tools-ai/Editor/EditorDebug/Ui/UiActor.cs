@@ -34,14 +34,24 @@ namespace Yoji.EditorDebug.Ui
                 throw new ArgumentException("ui/act 'action' must be click or drag, got '" + action + "'");
             Vector2? at = PointArg(req, "at");
             Vector2? to = PointArg(req, "to");
-            if (action == "drag" && to == null)
-                throw new ArgumentException("ui/act drag requires 'to': {x, y} (screen pixels, top-left origin)");
+            string toId = StringArg(req, "toId");
+            int? toIid = IntArg(req, "toIid");
+            if (toIid.HasValue && string.IsNullOrEmpty(toId))
+                throw new ArgumentException("ui/act 'toIid' requires 'toId'");
+            if (to != null && !string.IsNullOrEmpty(toId))
+                throw new ArgumentException("ui/act 'to' and 'toId' are mutually exclusive");
+            if (action != "drag" && (to != null || !string.IsNullOrEmpty(toId)))
+                throw new ArgumentException("ui/act 'to'/'toId' is only valid when action is 'drag'");
+            if (action == "drag" && to == null && string.IsNullOrEmpty(toId))
+                throw new ArgumentException("ui/act drag requires 'to': {x, y} or 'toId'");
             int steps = IntArg(req, "steps") ?? k_DefaultDragSteps;
             if (steps < 1 || steps > k_MaxDragSteps)
                 throw new ArgumentException("ui/act 'steps' must be 1.." + k_MaxDragSteps);
             int? iid = IntArg(req, "iid");
 
             var result = new JObject { ["id"] = id, ["action"] = action, ["acted"] = false };
+            if (!string.IsNullOrEmpty(toId))
+                result["toId"] = toId;
             if (live && !EditorApplication.isPlaying)
                 return Refuse(result, "not_playing", "act only runs in Play mode; Edit-mode clicks would fire persistent listeners on scene assets");
             var eventSystem = EventSystem.current;
@@ -98,6 +108,25 @@ namespace Yoji.EditorDebug.Ui
                 return Refuse(result, "not_interactable", "the receiving Selectable is not interactable; a real touch would do nothing");
             }
 
+            Vector2 dragDestUnity = default;
+            if (action == "drag")
+            {
+                if (!string.IsNullOrEmpty(toId))
+                {
+                    if (!TryResolveDragDestination(ctx, toId, toIid, result, out dragDestUnity))
+                        return result;
+                }
+                else
+                {
+                    dragDestUnity = new Vector2(to.Value.x, ctx.Height - to.Value.y);
+                    if (!ctx.OnScreen(dragDestUnity))
+                    {
+                        result["to"] = PointJson(ctx, dragDestUnity);
+                        return Refuse(result, "to_offscreen", "drag destination 'to' is outside the screen");
+                    }
+                }
+            }
+
             var data = new PointerEventData(eventSystem)
             {
                 pointerId = k_PointerId,
@@ -134,7 +163,7 @@ namespace Yoji.EditorDebug.Ui
             if (action == "drag")
             {
                 int threshold = eventSystem != null ? eventSystem.pixelDragThreshold : k_DefaultDragThreshold;
-                current = Drag(data, press, new Vector2(to.Value.x, ctx.Height - to.Value.y), steps, threshold);
+                current = Drag(data, press, dragDestUnity, steps, threshold);
                 dragged = data.dragging;
             }
 
@@ -148,8 +177,9 @@ namespace Yoji.EditorDebug.Ui
             bool clicked = false;
             if (data.pointerClick == releaseClick && data.eligibleForClick)
                 clicked = ExecuteEvents.Execute(data.pointerClick, data, ExecuteEvents.pointerClickHandler);
+            GameObject dropReceiver = null;
             if (data.pointerDrag != null && data.dragging)
-                ExecuteEvents.ExecuteHierarchy(current, data, ExecuteEvents.dropHandler);
+                dropReceiver = ExecuteEvents.ExecuteHierarchy(current, data, ExecuteEvents.dropHandler);
             data.eligibleForClick = false;
             data.pointerPress = null;
             data.rawPointerPress = null;
@@ -172,11 +202,73 @@ namespace Yoji.EditorDebug.Ui
             if (action == "drag")
             {
                 result["dragHandler"] = dragHandler != null ? ctx.IdOf(dragHandler.transform) : null;
+                result["dropHandler"] = dropReceiver != null ? ctx.IdOf(dropReceiver.transform) : null;
                 result["dragged"] = dragged;
                 result["to"] = PointJson(ctx, data.position);
                 result["release"] = current != null ? ctx.IdOf(current.transform) : null;
             }
             return result;
+        }
+
+        private static bool TryResolveDragDestination(
+            UiContext ctx,
+            string toId,
+            int? toIid,
+            JObject result,
+            out Vector2 destUnity)
+        {
+            destUnity = default;
+            var toMatches = Resolve(ctx, toId);
+            if (toIid.HasValue)
+                toMatches.RemoveAll(t => t.gameObject.GetInstanceID() != toIid.Value);
+            if (toMatches.Count == 0)
+            {
+                Refuse(result, "to_not_found", "no active object under a canvas has toId" + (toIid.HasValue ? " and toIid" : "") + "; take a fresh /ui/snapshot");
+                return false;
+            }
+            if (toMatches.Count > 1)
+            {
+                Refuse(result, "to_ambiguous", toMatches.Count + " objects share toId (same-named roots in different scenes); pass 'toIid' from the same snapshot");
+                return false;
+            }
+
+            var toTarget = toMatches[0];
+            if (!(toTarget is RectTransform toRect))
+            {
+                Refuse(result, "to_not_ui", "toId target has no RectTransform");
+                return false;
+            }
+
+            var toScreen = ctx.ScreenRect(toRect);
+            if (UiObserver.TryComputeVisibleRect(ctx, toTarget, toScreen, out var visibleRect))
+            {
+                if (visibleRect.width <= 0.5f || visibleRect.height <= 0.5f)
+                {
+                    result["to"] = PointJson(ctx, toScreen.center);
+                    Refuse(result, "to_offscreen", "toId target is completely clipped out by an ancestor mask");
+                    return false;
+                }
+                toScreen = visibleRect;
+            }
+
+            destUnity = toScreen.center;
+            result["to"] = PointJson(ctx, destUnity);
+            if (!ctx.OnScreen(destUnity))
+            {
+                Refuse(result, "to_offscreen", "toId target is outside the screen");
+                return false;
+            }
+
+            var toHits = ctx.Raycast.At(destUnity);
+            var toTop = toHits.Count > 0 ? toHits[0].gameObject.transform : null;
+            if (toTop != null && (toTop == toTarget || toTop.IsChildOf(toTarget) || toTarget.IsChildOf(toTop)))
+                return true;
+
+            result["toCoveredBy"] = toTop != null ? ctx.IdOf(toTop) : null;
+            Refuse(result, "to_covered", toTop != null
+                ? "another control covers the drag destination"
+                : "nothing receives a pointer at the drag destination");
+            return false;
         }
 
         /// 每步一帧的 ProcessMove + ProcessDrag。每步重建命中器：beginDrag/drag 里新开的放置区、浮层 canvas
@@ -339,6 +431,16 @@ namespace Yoji.EditorDebug.Ui
             ["x"] = Mathf.RoundToInt(unityScreen.x),
             ["y"] = Mathf.RoundToInt(ctx.Height - unityScreen.y),
         };
+
+        private static string StringArg(JObject req, string key)
+        {
+            var token = req[key];
+            if (token == null || token.Type == JTokenType.Null)
+                return null;
+            if (token.Type == JTokenType.String)
+                return (string)token;
+            throw new ArgumentException("ui/act '" + key + "' must be a string, got " + token.ToString(Newtonsoft.Json.Formatting.None));
+        }
 
         // JSON null 视同缺省；给了就必须是整数（数字或数字串），否则报出键名，不让 cast 异常裸奔
         private static int? IntArg(JObject req, string key)

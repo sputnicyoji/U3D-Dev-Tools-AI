@@ -38,10 +38,10 @@ Observation and interaction cover display 0 only; canvases targeting other displ
    Completion: the top hit and the click receiver are known.
 
 5. Act only through the same hit test (Play mode).
-   Run `act --id <node id>` to click, or `act --id <id> --to <x> <y>` to drag.
-   It recomputes the hit first and refuses (`acted=false`, `reason`, exit code 2) when a real touch could not reach the control:
-   `covered` (with `coveredBy`), `offscreen`, `not_interactable`, `not_playing`, `no_event_system` and others.
-   `ambiguous` means the id exists in two scenes: pass `--iid` from the same snapshot.
+   Run `act --id <node id>` to click, or `act --id <id> --to-id <dest id>` (or `--to <x> <y>`) to drag.
+   It runs in the PlayMode game frame and recomputes the hit first, refusing (`acted=false`, `reason`, exit code 2) when a real touch could not reach the source or drag destination:
+   `covered` (`coveredBy`), `offscreen`, `not_interactable`, `not_playing`, `no_event_system`, and for drags `to_not_found`, `to_ambiguous`, `to_not_ui`, `to_offscreen`, `to_covered` (`toCoveredBy`).
+   `ambiguous` / `to_ambiguous` means the id exists in multiple scenes: pass `--iid` / `--to-iid` from the same snapshot.
    Events land in one frame: long-press, double-click and frame-timed handlers are not emulated.
    Completion: `acted=true` and a fresh `snapshot` shows the state you expected.
 

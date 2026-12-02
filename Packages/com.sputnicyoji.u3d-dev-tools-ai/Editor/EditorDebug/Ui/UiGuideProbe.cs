@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -10,14 +11,84 @@ namespace Yoji.EditorDebug.Ui
     internal static class UiGuideProbe
     {
         internal const int DefaultStep = 24;
+        private static readonly List<ICanvasRaycastFilter> s_Filters = new List<ICanvasRaycastFilter>();
 
-        /// 游戏自定义的点击过滤器才算引导遮罩。Image 本身实现 ICanvasRaycastFilter，全屏背景图不能被当成遮罩。
+        /// 挂着自定义射线过滤逻辑的全屏 Graphic 才算引导遮罩：
+        /// 1) 同 GameObject 上有独立的非引擎 ICanvasRaycastFilter 组件（标准 Image + 独立过滤脚本）；
+        /// 2) 或 Graphic 自身位于非引擎命名空间，且确有非引擎类型覆写 IsRaycastLocationValid。
+        /// 未覆写过滤的自定义 Image 子类与自带 Image 本身都不会被误报为遮罩。
         internal static bool IsHostFilter(Graphic graphic)
         {
-            if (!(graphic is ICanvasRaycastFilter))
+            if (graphic == null)
                 return false;
-            var ns = graphic.GetType().Namespace ?? string.Empty;
-            return !(ns.StartsWith("UnityEngine") || ns.StartsWith("TMPro") || ns.StartsWith("Unity."));
+            graphic.GetComponents(s_Filters);
+            for (int i = 0; i < s_Filters.Count; i++)
+            {
+                var filter = s_Filters[i];
+                if (filter is Behaviour behaviour && !behaviour.isActiveAndEnabled)
+                    continue;
+                if (!ReferenceEquals(filter, graphic))
+                {
+                    if (!IsEngineNamespace(filter.GetType().Namespace))
+                        return true;
+                }
+                else
+                {
+                    var graphicType = graphic.GetType();
+                    if (!IsEngineNamespace(graphicType.Namespace) && OverridesRaycastFilter(graphicType))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool IsEngineNamespace(string ns)
+        {
+            if (string.IsNullOrEmpty(ns))
+                return false;
+            return ns.StartsWith("UnityEngine", StringComparison.Ordinal)
+                || ns.StartsWith("TMPro", StringComparison.Ordinal)
+                || ns.StartsWith("Unity.", StringComparison.Ordinal);
+        }
+
+        private static bool OverridesRaycastFilter(Type graphicType)
+        {
+            if (!typeof(ICanvasRaycastFilter).IsAssignableFrom(graphicType))
+                return false;
+            var map = graphicType.GetInterfaceMap(typeof(ICanvasRaycastFilter));
+            for (int i = 0; i < map.TargetMethods.Length; i++)
+            {
+                var declaringNs = map.TargetMethods[i].DeclaringType != null
+                    ? map.TargetMethods[i].DeclaringType.Namespace
+                    : null;
+                if (!IsEngineNamespace(declaringNs))
+                    return true;
+            }
+            return false;
+        }
+
+        internal static List<ICanvasRaycastFilter> CollectActiveFilters(Graphic mask)
+        {
+            var filters = new List<ICanvasRaycastFilter>();
+            if (mask == null)
+                return filters;
+            mask.GetComponents(filters);
+            for (int i = filters.Count - 1; i >= 0; i--)
+            {
+                if (filters[i] is Behaviour behaviour && !behaviour.isActiveAndEnabled)
+                    filters.RemoveAt(i);
+            }
+            return filters;
+        }
+
+        private static bool IsBlockedByFilters(List<ICanvasRaycastFilter> filters, Vector2 screenPoint, Camera camera)
+        {
+            for (int i = 0; i < filters.Count; i++)
+            {
+                if (!filters[i].IsRaycastLocationValid(screenPoint, camera))
+                    return false;
+            }
+            return true;
         }
 
         /// 网格步长 step 决定 holeRect 精度（±step）；小于 step 的洞靠控件中心采样补上，targetId 不受步长影响。
@@ -26,7 +97,7 @@ namespace Yoji.EditorDebug.Ui
             if (mask == null)
                 return new JObject { ["active"] = false };
 
-            var filter = (ICanvasRaycastFilter)mask;
+            var filters = CollectActiveFilters(mask);
             var camera = UiContext.EventCamera(mask.canvas);
             float half = step * 0.5f;
             var hole = new Rect();
@@ -36,7 +107,7 @@ namespace Yoji.EditorDebug.Ui
             {
                 for (float x = half; x < ctx.Width; x += step)
                 {
-                    if (!filter.IsRaycastLocationValid(new Vector2(x, y), camera))
+                    if (!IsBlockedByFilters(filters, new Vector2(x, y), camera))
                         Grow(ref hole, ref any, Rect.MinMaxRect(x - half, y - half, x + half, y + half));
                 }
             }
@@ -45,7 +116,7 @@ namespace Yoji.EditorDebug.Ui
             foreach (var node in nodes)
             {
                 var center = node.Screen.center;
-                if (!node.Visible || !ctx.OnScreen(center) || filter.IsRaycastLocationValid(center, camera))
+                if (!node.Visible || !ctx.OnScreen(center) || IsBlockedByFilters(filters, center, camera))
                     continue;
                 Grow(ref hole, ref any, new Rect(center, Vector2.zero));
                 if (node.HitTop && (target == null || Area(node.Screen) < Area(target.Screen)))

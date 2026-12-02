@@ -77,6 +77,43 @@ namespace Yoji.EditorDebug.Tests
                 if ((string)candidate["id"] == "HttpViewport/Button") node = candidate;
             Assert.That((string)node["id"], Is.EqualTo("HttpViewport/Button"));
             Assert.That((bool)node["hitTop"], Is.True);
+
+            // Live /ui/act runs in PlayMode game frame matching the 1080x1920 GameView
+            int clicked = 0;
+            button.GetComponent<Button>().onClick.AddListener(() => clicked++);
+            var actTask = Task.Run(() => PostJson(port, "/ui/act", new JObject { ["id"] = "HttpViewport/Button" }));
+            while (!actTask.IsCompleted) yield return null;
+            var actReply = actTask.GetAwaiter().GetResult();
+            Assert.That((bool)actReply["ok"], Is.True, actReply.ToString());
+            Assert.That((bool)actReply["result"]["acted"], Is.True, actReply.ToString());
+            Assert.That(clicked, Is.EqualTo(1));
+
+            // Semantic --to-id drag over HTTP in PlayMode game frame
+            var dragSrc = new GameObject("DragSrc", typeof(RectTransform), typeof(Image), typeof(TestDragReceiver));
+            dragSrc.transform.SetParent(root.transform, false);
+            var srcRt = dragSrc.GetComponent<RectTransform>();
+            srcRt.anchorMin = srcRt.anchorMax = new Vector2(0.2f, 0.2f);
+            srcRt.sizeDelta = new Vector2(120, 120);
+
+            var dropDst = new GameObject("DropDst", typeof(RectTransform), typeof(Image), typeof(TestPointerRecorder));
+            dropDst.transform.SetParent(root.transform, false);
+            var dstRt = dropDst.GetComponent<RectTransform>();
+            dstRt.anchorMin = dstRt.anchorMax = new Vector2(0.8f, 0.2f);
+            dstRt.sizeDelta = new Vector2(120, 120);
+            yield return null;
+
+            var dragTask = Task.Run(() => PostJson(port, "/ui/act", new JObject
+            {
+                ["id"] = "HttpViewport/DragSrc",
+                ["action"] = "drag",
+                ["toId"] = "HttpViewport/DropDst",
+            }));
+            while (!dragTask.IsCompleted) yield return null;
+            var dragReply = dragTask.GetAwaiter().GetResult();
+            Assert.That((bool)dragReply["ok"], Is.True, dragReply.ToString());
+            Assert.That((bool)dragReply["result"]["acted"], Is.True, dragReply.ToString());
+            Assert.That((string)dragReply["result"]["dropHandler"], Is.EqualTo("HttpViewport/DropDst"));
+            Assert.That(dropDst.GetComponent<TestPointerRecorder>().Drops, Is.EqualTo(1));
         }
 
         private void SetViewport()
@@ -122,6 +159,21 @@ namespace Yoji.EditorDebug.Tests
                 WriteReceipt(path.StartsWith("/ui/snapshot") ? "snapshot" : "hit", new JObject { ["request"] = path, ["response"] = result });
                 return result;
             }
+        }
+
+        private static JObject PostJson(int port, string path, JObject body)
+        {
+            var request = WebRequest.CreateHttp("http://127.0.0.1:" + port + path);
+            request.Method = "POST";
+            request.ContentType = "application/json; charset=utf-8";
+            request.Timeout = 15000;
+            var bytes = System.Text.Encoding.UTF8.GetBytes(body.ToString(Newtonsoft.Json.Formatting.None));
+            request.ContentLength = bytes.Length;
+            using (var stream = request.GetRequestStream())
+                stream.Write(bytes, 0, bytes.Length);
+            using (var response = request.GetResponse())
+            using (var reader = new System.IO.StreamReader(response.GetResponseStream()))
+                return JObject.Parse(reader.ReadToEnd());
         }
     }
 }

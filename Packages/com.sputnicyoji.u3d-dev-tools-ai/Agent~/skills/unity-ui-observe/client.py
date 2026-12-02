@@ -80,9 +80,13 @@ def point(xy: list[float] | None) -> dict[str, float] | None:
 
 
 def cmd_act(args: argparse.Namespace) -> dict[str, Any]:
-    action = "drag" if args.to else "click"
+    if args.to and args.to_id:
+        return {"ok": False, "error": {"type": "ArgumentException", "message": "--to and --to-id are mutually exclusive"}}
+    if args.to_iid is not None and not args.to_id:
+        return {"ok": False, "error": {"type": "ArgumentException", "message": "--to-iid requires --to-id"}}
+    action = "drag" if (args.to or args.to_id) else "click"
     return post(args, "/ui/act", {"id": args.id, "iid": args.iid, "action": action, "at": point(args.at),
-                                  "to": point(args.to), "steps": args.steps})
+                                  "to": point(args.to), "toId": args.to_id, "toIid": args.to_iid, "steps": args.steps})
 
 
 def cmd_world(args: argparse.Namespace) -> dict[str, Any]:
@@ -123,11 +127,13 @@ def build_parser() -> argparse.ArgumentParser:
     sh.add_argument("--y", type=float, required=True)
     sh.set_defaults(func=cmd_hit)
 
-    sa = sub.add_parser("act", help="click (or drag with --to) a control by snapshot id; refused if a real click could not reach it")
+    sa = sub.add_parser("act", help="click (or drag with --to or --to-id) a control by snapshot id; refused if a real click could not reach it")
     sa.add_argument("--id", required=True, help="node id from snapshot")
     sa.add_argument("--iid", type=int, help="node iid from the same snapshot, to pick one of several objects sharing an id")
     sa.add_argument("--at", type=float, nargs=2, metavar=("X", "Y"), help="press point inside the control (default: its center)")
     sa.add_argument("--to", type=float, nargs=2, metavar=("X", "Y"), help="drag to this screen point instead of clicking")
+    sa.add_argument("--to-id", help="drag to this destination node id (mutually exclusive with --to)")
+    sa.add_argument("--to-iid", type=int, help="destination node iid to disambiguate --to-id")
     sa.add_argument("--steps", type=int, help="drag move events (default 8)")
     sa.set_defaults(func=cmd_act)
 

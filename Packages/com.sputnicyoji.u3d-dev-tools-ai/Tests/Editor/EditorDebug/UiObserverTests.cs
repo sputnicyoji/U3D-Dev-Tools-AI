@@ -689,6 +689,138 @@ namespace Yoji.EditorDebug.Tests
             }
         }
 
+        [Test]
+        public void Act_DragToId_DeliversDropHandlerAndRefusesInvalidDestinationsPrePress()
+        {
+            m_Mask.transform.parent.gameObject.SetActive(false);
+
+            var source = Child(m_Created[0].transform, "DragItem", 0.1f, 0.4f, 0.25f, 0.55f);
+            source.gameObject.AddComponent<Image>();
+            var receiver = source.gameObject.AddComponent<TestDragReceiver>();
+
+            var dropZone = Child(m_Created[0].transform, "DropZone", 0.6f, 0.4f, 0.85f, 0.65f);
+            dropZone.gameObject.AddComponent<Image>();
+            var dropRecorder = dropZone.gameObject.AddComponent<TestPointerRecorder>();
+
+            var coveredZone = Child(m_Created[0].transform, "CoveredZone", 0.6f, 0.7f, 0.85f, 0.9f);
+            coveredZone.gameObject.AddComponent<Image>();
+            var blocker = Child(m_Created[0].transform, "PopupBlocker", 0.55f, 0.68f, 0.9f, 0.92f);
+            blocker.gameObject.AddComponent<Image>();
+
+            var maskRoot = Child(m_Created[0].transform, "OrderScroll", 0.1f, 0.7f, 0.4f, 0.9f);
+            maskRoot.gameObject.AddComponent<Image>();
+            maskRoot.gameObject.AddComponent<RectMask2D>();
+            maskRoot.gameObject.AddComponent<TestPointerRecorder>();
+            var visibleCard = Child(maskRoot, "VisibleCard", 0.1f, 0.1f, 0.9f, 0.9f);
+            var clippedOutCard = Child(maskRoot, "ClippedOutCard", 1.5f, 0.1f, 2.0f, 0.9f);
+
+            // Argument validation
+            Assert.Throws<System.ArgumentException>(() => UiActor.Act(new JObject
+            {
+                ["id"] = "Base/DragItem",
+                ["action"] = "drag",
+                ["to"] = new JObject { ["x"] = 100, ["y"] = 100 },
+                ["toId"] = "Base/DropZone",
+            }, live: false));
+            Assert.Throws<System.ArgumentException>(() => UiActor.Act(new JObject
+            {
+                ["id"] = "Base/DragItem",
+                ["toIid"] = 1,
+            }, live: false));
+
+            // Pre-press refusals leave source drag counts at zero
+            var missing = UiActor.Act(new JObject { ["id"] = "Base/DragItem", ["action"] = "drag", ["toId"] = "Base/Nope" }, live: false);
+            Assert.IsFalse((bool)missing["acted"]);
+            Assert.AreEqual("to_not_found", (string)missing["reason"]);
+
+            var rawOffscreen = UiActor.Act(new JObject
+            {
+                ["id"] = "Base/DragItem",
+                ["action"] = "drag",
+                ["to"] = new JObject { ["x"] = 99999, ["y"] = 50 },
+            }, live: false);
+            Assert.AreEqual("to_offscreen", (string)rawOffscreen["reason"]);
+
+            var clippedRefused = UiActor.Act(new JObject { ["id"] = "Base/DragItem", ["action"] = "drag", ["toId"] = "Base/OrderScroll/ClippedOutCard" }, live: false);
+            Assert.AreEqual("to_offscreen", (string)clippedRefused["reason"]);
+
+            var coveredRefused = UiActor.Act(new JObject { ["id"] = "Base/DragItem", ["action"] = "drag", ["toId"] = "Base/CoveredZone" }, live: false);
+            Assert.AreEqual("to_covered", (string)coveredRefused["reason"]);
+            Assert.AreEqual("Base/PopupBlocker", (string)coveredRefused["toCoveredBy"]);
+            Assert.AreEqual(0, receiver.Init, "invalid destination must refuse before pressing source");
+            Assert.AreEqual(0, receiver.Begin);
+
+            // Successful --to-id drop with dropHandler readback
+            var dropped = UiActor.Act(new JObject { ["id"] = "Base/DragItem", ["action"] = "drag", ["toId"] = "Base/DropZone" }, live: false);
+            Assert.IsTrue((bool)dropped["acted"], dropped.ToString());
+            Assert.AreEqual("Base/DropZone", (string)dropped["toId"]);
+            Assert.AreEqual("Base/DropZone", (string)dropped["dropHandler"]);
+            Assert.AreEqual(1, dropRecorder.Drops);
+
+            // Successful --to-id into non-graphic container inside unclipped ancestor raycast container
+            var containerDrop = UiActor.Act(new JObject
+            {
+                ["id"] = "Base/DragItem",
+                ["action"] = "drag",
+                ["toId"] = "Base/OrderScroll/VisibleCard",
+                ["toIid"] = visibleCard.gameObject.GetInstanceID(),
+            }, live: false);
+            Assert.IsTrue((bool)containerDrop["acted"], containerDrop.ToString());
+            Assert.AreEqual("Base/OrderScroll", (string)containerDrop["dropHandler"]);
+        }
+
+        [Test]
+        public void Snapshot_GuideProbe_DetectsStandaloneFilterAndIgnoresUnoverriddenImageSubclass()
+        {
+            m_Mask.transform.parent.gameObject.SetActive(false);
+
+            var dimmedLayer = Child(m_Created[0].transform, "DimmedPopup", 0f, 0f, 1f, 1f);
+            var dimmedCanvas = dimmedLayer.gameObject.AddComponent<Canvas>();
+            dimmedCanvas.overrideSorting = true;
+            dimmedCanvas.sortingOrder = 50;
+            dimmedLayer.gameObject.AddComponent<GraphicRaycaster>();
+            var customImgGo = Child(dimmedLayer, "Bg", 0f, 0f, 1f, 1f);
+            customImgGo.gameObject.AddComponent<UnoverriddenCustomImage>();
+
+            var withoutFilter = UiObserver.Snapshot(new JObject());
+            Assert.IsFalse((bool)withoutFilter["guide"]["active"], "custom Image subclass without IsRaycastLocationValid override must not be a guide");
+            dimmedLayer.gameObject.SetActive(false);
+
+            var filterLayer = Child(m_Created[0].transform, "StandaloneGuide", 0f, 0f, 1f, 1f);
+            var filterCanvas = filterLayer.gameObject.AddComponent<Canvas>();
+            filterCanvas.overrideSorting = true;
+            filterCanvas.sortingOrder = 120;
+            filterLayer.gameObject.AddComponent<GraphicRaycaster>();
+            var imageGo = Child(filterLayer, "MaskImage", 0f, 0f, 1f, 1f);
+            imageGo.gameObject.AddComponent<Image>();
+            imageGo.gameObject.AddComponent<StandaloneHoleFilter>().Target = m_Open;
+
+            var withFilter = UiObserver.Snapshot(new JObject());
+            var guide = withFilter["guide"];
+            Assert.IsTrue((bool)guide["active"], withFilter.ToString());
+            Assert.AreEqual("Base/StandaloneGuide/MaskImage", (string)guide["maskId"]);
+            Assert.AreEqual("Base/BtnOpen", (string)guide["targetId"]);
+        }
+
+        private sealed class UnoverriddenCustomImage : Image
+        {
+        }
+
+        private sealed class StandaloneHoleFilter : MonoBehaviour, ICanvasRaycastFilter
+        {
+            private readonly Vector3[] m_Corners = new Vector3[4];
+            public RectTransform Target;
+
+            public bool IsRaycastLocationValid(Vector2 screenPoint, Camera eventCamera)
+            {
+                if (Target == null)
+                    return true;
+                Target.GetWorldCorners(m_Corners);
+                var hole = Rect.MinMaxRect(m_Corners[0].x, m_Corners[0].y, m_Corners[2].x, m_Corners[2].y);
+                return !hole.Contains(screenPoint);
+            }
+        }
+
         private static JToken Node(JObject snapshot, string id)
         {
             foreach (var node in (JArray)snapshot["nodes"])

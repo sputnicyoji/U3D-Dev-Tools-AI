@@ -187,7 +187,7 @@ namespace Yoji.EditorDebug
                 case "/ui/act":
                     if (UiWorldActor.IsWorldRequest(req))
                         return RunWorldAct(req);
-                    return RunOnMain(() => UiActor.Act(req, live: true));
+                    return RunOnMain(() => UiActor.Act(req, live: true), gameFrame: true);
                 default:
                     return ErrorEnvelope(new ArgumentException("unknown endpoint: " + path));
             }
