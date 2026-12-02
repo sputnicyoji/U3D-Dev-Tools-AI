@@ -543,6 +543,150 @@ namespace Yoji.EditorDebug.Tests
         {
             Assert.Throws<System.ArgumentException>(() => UiObserver.Snapshot(new JObject { ["max"] = "10O" }));
             Assert.Throws<System.ArgumentException>(() => UiObserver.Hit(new JObject { ["x"] = "NaN", ["y"] = "1" }));
+            Assert.Throws<System.ArgumentException>(() => UiObserver.Snapshot(new JObject { ["detail"] = "full" }));
+        }
+
+        [Test]
+        public void Snapshot_EmitsSafeAreaAndScalerMetadata_WhileKeepingPlainNodesCompact()
+        {
+            var scaler = m_Created[0].AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1080, 1920);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            var snapshot = UiObserver.Snapshot(new JObject());
+            var safeArea = snapshot["meta"]["safeArea"];
+            Assert.IsNotNull(safeArea);
+            Assert.Greater((int)safeArea["w"], 0);
+            Assert.Greater((int)safeArea["h"], 0);
+
+            var baseLayer = snapshot["layers"][1];
+            Assert.AreEqual("Base", (string)baseLayer["id"]);
+            var scalerJson = baseLayer["scaler"];
+            Assert.AreEqual("ScaleWithScreenSize", (string)scalerJson["uiScaleMode"]);
+            Assert.AreEqual(1080, (int)scalerJson["refW"]);
+            Assert.AreEqual(1920, (int)scalerJson["refH"]);
+            Assert.AreEqual(0.5d, (double)scalerJson["match"], 0.001);
+
+            var guideLayer = snapshot["layers"][0];
+            Assert.IsNull(guideLayer["scaler"]);
+
+            var open = (JObject)Node(snapshot, "Base/BtnOpen");
+            Assert.IsNull(open["clipped"]);
+            Assert.IsNull(open["visibleRect"]);
+            Assert.IsNull(open["textOverflow"]);
+            Assert.IsNull(open["value"]);
+            Assert.IsNull(open["sprite"]);
+            Assert.IsNull(open["fontSize"]);
+        }
+
+        [Test]
+        public void Snapshot_MaskClipping_EmitsClippedAndVisibleRectSparsely()
+        {
+            m_Mask.transform.parent.gameObject.SetActive(false);
+            var maskRect = Child(m_Created[0].transform, "Viewport", 0.2f, 0.2f, 0.6f, 0.6f);
+            maskRect.gameObject.AddComponent<RectMask2D>();
+
+            var partial = Child(maskRect, "PartialBtn", 0.5f, 0.25f, 1.5f, 0.75f);
+            partial.gameObject.AddComponent<Image>();
+            partial.gameObject.AddComponent<Button>();
+
+            var hidden = Child(maskRect, "HiddenBtn", 1.2f, 0.25f, 1.8f, 0.75f);
+            hidden.gameObject.AddComponent<Image>();
+            hidden.gameObject.AddComponent<Button>();
+
+            var snapshot = UiObserver.Snapshot(new JObject());
+            var partialNode = (JObject)Node(snapshot, "Base/Viewport/PartialBtn");
+            Assert.IsTrue((bool)partialNode["clipped"]);
+            var vis = partialNode["visibleRect"];
+            var full = partialNode["rect"];
+            Assert.Less((int)vis["w"], (int)full["w"]);
+            Assert.Greater((int)vis["w"], 0);
+
+            var hiddenNode = (JObject)Node(snapshot, "Base/Viewport/HiddenBtn");
+            Assert.IsTrue((bool)hiddenNode["clipped"]);
+            Assert.AreEqual(0, (int)hiddenNode["visibleRect"]["w"]);
+        }
+
+        [Test]
+        public void Snapshot_ControlValuesTextOverflowAndVisualDetail()
+        {
+            m_Mask.transform.parent.gameObject.SetActive(false);
+
+            var toggleRect = Child(m_Created[0].transform, "Toggle", 0.1f, 0.5f, 0.2f, 0.55f);
+            toggleRect.gameObject.AddComponent<Image>();
+            var toggle = toggleRect.gameObject.AddComponent<Toggle>();
+            toggle.isOn = true;
+
+            var sliderRect = Child(m_Created[0].transform, "Slider", 0.1f, 0.6f, 0.3f, 0.65f);
+            var slider = sliderRect.gameObject.AddComponent<Slider>();
+            slider.value = 0.75f;
+
+            var scrollbarRect = Child(m_Created[0].transform, "Scrollbar", 0.5f, 0.5f, 0.8f, 0.55f);
+            var scrollbar = scrollbarRect.gameObject.AddComponent<Scrollbar>();
+            scrollbar.value = 0.6f;
+
+            var scrollRect = Child(m_Created[0].transform, "Scroll", 0.1f, 0.7f, 0.4f, 0.9f);
+            scrollRect.anchorMin = scrollRect.anchorMax = new Vector2(0.1f, 0.7f);
+            scrollRect.sizeDelta = new Vector2(100f, 100f);
+            var srContent = Child(scrollRect, "Content", 0f, 0f, 0f, 0f);
+            srContent.sizeDelta = new Vector2(200f, 200f);
+            var sr = scrollRect.gameObject.AddComponent<ScrollRect>();
+            sr.viewport = scrollRect;
+            sr.content = srContent;
+            Canvas.ForceUpdateCanvases();
+            sr.normalizedPosition = new Vector2(0.25f, 0.8f);
+
+            var inputRect = Child(m_Created[0].transform, "Input", 0.5f, 0.7f, 0.8f, 0.8f);
+            var inputTextGo = Child(inputRect, "Text", 0f, 0f, 1f, 1f);
+            var inputText = inputTextGo.gameObject.AddComponent<Text>();
+            var input = inputRect.gameObject.AddComponent<InputField>();
+            input.textComponent = inputText;
+            input.text = "hello";
+
+            var tex = new Texture2D(8, 8);
+            var sprite = Sprite.Create(tex, new Rect(0, 0, 8, 8), new Vector2(0.5f, 0.5f));
+            sprite.name = "btn_open_sprite";
+            m_Open.GetComponent<Image>().sprite = sprite;
+
+            var labelText = m_Open.Find("Label").GetComponent<Text>();
+            var font = Font.CreateDynamicFontFromOSFont("Arial", 24);
+            labelText.font = font;
+            labelText.fontSize = 24;
+            labelText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            labelText.text = string.Join(" ", new string[] {
+                "Overflow", "word", "overflow", "word", "overflow", "word", "overflow", "word",
+                "overflow", "word", "overflow", "word", "overflow", "word", "overflow", "word",
+            });
+            m_Open.anchorMin = new Vector2(0.1f, 0.1f);
+            m_Open.anchorMax = new Vector2(0.1f, 0.1f);
+            m_Open.sizeDelta = new Vector2(80f, 20f);
+
+            try
+            {
+                var compact = UiObserver.Snapshot(new JObject());
+                Assert.AreEqual(true, (bool)Node(compact, "Base/Toggle")["value"]);
+                Assert.AreEqual(0.75d, (double)Node(compact, "Base/Slider")["value"], 0.001);
+                Assert.AreEqual(0.6d, (double)Node(compact, "Base/Scrollbar")["value"], 0.001);
+                Assert.AreEqual(0.25d, (double)Node(compact, "Base/Scroll")["value"]["x"], 0.001);
+                Assert.AreEqual("hello", (string)Node(compact, "Base/Input")["value"]);
+
+                var openCompact = (JObject)Node(compact, "Base/BtnOpen");
+                Assert.IsTrue((bool)openCompact["textOverflow"]);
+                Assert.IsNull(openCompact["sprite"]);
+                Assert.IsNull(openCompact["fontSize"]);
+
+                var visual = UiObserver.Snapshot(new JObject { ["detail"] = "visual" });
+                var openVisual = (JObject)Node(visual, "Base/BtnOpen");
+                Assert.AreEqual("btn_open_sprite", (string)openVisual["sprite"]);
+                Assert.AreEqual(24f, (float)openVisual["fontSize"], 0.01f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(sprite);
+                Object.DestroyImmediate(tex);
+                Object.DestroyImmediate(font);
+            }
         }
 
         private static JToken Node(JObject snapshot, string id)

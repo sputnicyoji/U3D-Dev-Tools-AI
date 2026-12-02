@@ -15,22 +15,28 @@ When a project/PID scope is requested or inferred from cwd (including a unique d
 | Param | Default | Meaning |
 |---|---|---|
 | `include` | interactive | `all` adds every active Graphic |
+| `detail` | (omitted) | `visual` adds `sprite` on Images and `fontSize` on text nodes |
 | `max` | 500 | page size |
 | `offset` | 0 | page start |
 | `step` | 24 | guide probe grid in pixels |
 
-A parameter that is present but not an integer is an error, not a silent fallback.
+A parameter that is present but not an integer is an error, not a silent fallback (and unknown `detail` values fail).
 
 Result:
 
-- `meta`: `frame`, `scene`, `playing`, `screen {w,h}`, `eventSystemPresent`, `currentSelected`.
+- `meta`: `frame`, `scene`, `playing`, `screen {w,h}`, `safeArea {x,y,w,h}`, `eventSystemPresent`, `currentSelected`.
 - `layers`: root canvases and `overrideSorting` canvases, topmost first.
-  Fields `id`, `name`, `sortingOrder`, `overrideSorting`, `renderMode`, `receivesInput`, `blocksBelow`, `topmost`.
+  Fields `id`, `name`, `sortingOrder`, `overrideSorting`, `renderMode`, `receivesInput`, `blocksBelow`, `topmost`, plus `scaler {uiScaleMode, refW, refH, match, scaleFactor}` when an enabled `CanvasScaler` is attached.
   `receivesInput` means the canvas has an enabled `GraphicRaycaster`; decorative canvases (a guide finger, rings) are listed but cannot take clicks.
   `topmost` marks the highest layer that receives input, which may not be index 0.
   `blocksBelow` means a raycast-target graphic, reachable by a raycaster, covers at least 80% of the screen on that layer.
 - `nodes`: interactive controls (an enabled `IEventSystemHandler` on the object: Selectable, ScrollRect, custom click handlers).
-  Fields `id`, `iid`, `path`, `type`, `text`, `rect {x,y,w,h}`, `visible`, `interactable`, `raycastTarget`, `hitTop`, `coveredBy`.
+  Default fields `id`, `iid`, `path`, `type`, `text`, `rect {x,y,w,h}`, `visible`, `interactable`, `raycastTarget`, `hitTop`, `coveredBy`.
+  Sparse fields emitted only when triggered/applicable:
+  - `clipped: true` and `visibleRect {x,y,w,h}` when cropped or hidden by ancestor `RectMask2D` / `Mask` bounds (`w==0` or `h==0` when completely outside the mask).
+  - `textOverflow: true` when `TMP_Text.isTextOverflowing` or legacy `UI.Text` bounds overflow is true.
+  - `value`: `bool` (`Toggle`), `float` (`Slider`/`Scrollbar`), `{x,y}` (`ScrollRect` `normalizedPosition`), bounded `string` (`InputField`/`TMP_InputField`).
+  - With `?detail=visual`: `sprite` (resolved sprite asset name on `Image`) and `fontSize` on text nodes.
   `hitTop` is computed by hitting the control's centre; true when the top hit is the control or its child.
 - `total`, `offset`, `truncated`: paging.
 - `guide`: `{ active }`, or when a mask exists `{ active, maskId, step, holeRect, targetId }`.

@@ -53,6 +53,7 @@ def request(args: argparse.Namespace, path: str, data: bytes | None) -> dict[str
 def cmd_snapshot(args: argparse.Namespace) -> dict[str, Any]:
     return get(args, "/ui/snapshot", {
         "include": "all" if args.all else None,
+        "detail": args.detail,
         "max": args.max,
         "offset": args.offset,
         "step": args.step,
@@ -107,6 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("snapshot", help="layers stack + interactive nodes (hitTop/coveredBy) + guide")
     sp.add_argument("--all", action="store_true", help="every Graphic, not only interactive controls")
+    sp.add_argument("--detail", choices=["visual"], help="opt-in visual asset metadata (sprite, fontSize)")
     sp.add_argument("--max", type=int, help="page size (server default 500)")
     sp.add_argument("--offset", type=int, help="page start")
     sp.add_argument("--step", type=int, help="guide hole probe grid in pixels (default 24)")

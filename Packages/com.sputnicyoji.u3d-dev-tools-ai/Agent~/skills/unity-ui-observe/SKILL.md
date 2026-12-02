@@ -27,8 +27,8 @@ Observation and interaction cover display 0 only; canvases targeting other displ
    Completion: you can say whether a guide is active and what it lets through.
 
 3. Read the controls.
-   Run `snapshot` (add `--all` only when you need non-interactive graphics).
-   For a control, read `visible`, `interactable`, `hitTop` and `coveredBy`.
+   Run `snapshot` (add `--all` only when you need non-interactive graphics, `--detail visual` for `sprite` and `fontSize`).
+   Read `meta.safeArea`, per-layer `scaler`, and per-node `visible`, `interactable`, `hitTop`, `coveredBy`, plus sparse `clipped`/`visibleRect`, `textOverflow`, and `value` when present.
    `hitTop=false` with `coveredBy=<id>` names exactly what sits on top.
    Completion: the control id and its four flags are known.
 

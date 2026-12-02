@@ -34,12 +34,26 @@ namespace Yoji.EditorDebug.Ui
             public bool HitTop;
             public string CoveredBy;
             public string Text;
+            public bool Clipped;
+            public Rect VisibleRect;
+            public bool TextOverflow;
+            public JToken Value;
+            public string Sprite;
+            public float? FontSize;
         }
 
         public static JObject Snapshot(JObject req)
         {
             Canvas.ForceUpdateCanvases();
             bool includeAll = string.Equals(req.Value<string>("include"), "all", StringComparison.OrdinalIgnoreCase);
+            string detail = req.Value<string>("detail");
+            bool visualDetail = false;
+            if (!string.IsNullOrEmpty(detail))
+            {
+                if (!string.Equals(detail, "visual", StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("'detail' must be 'visual', got '" + detail + "'");
+                visualDetail = true;
+            }
             int max = Math.Max(1, IntArg(req, "max", k_DefaultMax));
             int offset = Math.Max(0, IntArg(req, "offset", 0));
             int step = Math.Max(4, IntArg(req, "step", UiGuideProbe.DefaultStep));
@@ -50,7 +64,7 @@ namespace Yoji.EditorDebug.Ui
             for (int i = 0; i < layers.Count; i++)
                 layerIndex[layers[i]] = i;
 
-            var nodes = CollectNodes(ctx, layers, includeAll);
+            var nodes = CollectNodes(ctx, layers, includeAll, visualDetail);
             var nodeSet = new HashSet<Transform>();
             foreach (var node in nodes)
                 nodeSet.Add(node.Transform);
@@ -87,7 +101,7 @@ namespace Yoji.EditorDebug.Ui
             {
                 var canvas = layers[i];
                 bool receivesInput = ReceivesInput(canvas);
-                layersJson.Add(new JObject
+                var layerJson = new JObject
                 {
                     ["id"] = ctx.IdOf(canvas.transform),
                     ["name"] = canvas.name,
@@ -97,7 +111,11 @@ namespace Yoji.EditorDebug.Ui
                     ["receivesInput"] = receivesInput,
                     ["blocksBelow"] = blocks[i],
                     ["topmost"] = receivesInput && !topmostTaken,
-                });
+                };
+                var scalerJson = ScalerJson(canvas);
+                if (scalerJson != null)
+                    layerJson["scaler"] = scalerJson;
+                layersJson.Add(layerJson);
                 topmostTaken |= receivesInput;
             }
 
@@ -115,6 +133,7 @@ namespace Yoji.EditorDebug.Ui
                     ["scene"] = SceneManager.GetActiveScene().name,
                     ["playing"] = EditorApplication.isPlaying,
                     ["screen"] = new JObject { ["w"] = ctx.Width, ["h"] = ctx.Height },
+                    ["safeArea"] = ctx.RectJson(Screen.safeArea),
                     ["eventSystemPresent"] = eventSystem != null,
                     ["currentSelected"] = selected != null ? ctx.IdOf(selected.transform) : null,
                 },
@@ -222,18 +241,18 @@ namespace Yoji.EditorDebug.Ui
 
         /// 默认只收可交互控件（挂着启用的 IEventSystemHandler：Selectable、ScrollRect、自定义点击处理等）；
         /// include=all 再放开到全部 Graphic。顺序：根 canvas 按层序（顶先），canvas 内深度优先。
-        private static List<Node> CollectNodes(UiContext ctx, List<Canvas> layers, bool includeAll)
+        private static List<Node> CollectNodes(UiContext ctx, List<Canvas> layers, bool includeAll, bool visualDetail = false)
         {
             var nodes = new List<Node>();
             foreach (var canvas in layers)
             {
                 if (canvas.isRootCanvas)
-                    Visit(ctx, canvas.transform, includeAll, nodes);
+                    Visit(ctx, canvas.transform, includeAll, visualDetail, nodes);
             }
             return nodes;
         }
 
-        private static void Visit(UiContext ctx, Transform t, bool includeAll, List<Node> nodes)
+        private static void Visit(UiContext ctx, Transform t, bool includeAll, bool visualDetail, List<Node> nodes)
         {
             if (!t.gameObject.activeInHierarchy)
                 return;
@@ -241,10 +260,10 @@ namespace Yoji.EditorDebug.Ui
             var graphic = t.GetComponent<Graphic>();
             var handler = FirstEnabledHandler(t);
             if (handler != null || (includeAll && graphic != null))
-                nodes.Add(BuildNode(ctx, t, graphic, handler));
+                nodes.Add(BuildNode(ctx, t, graphic, handler, visualDetail));
 
             for (int i = 0; i < t.childCount; i++)
-                Visit(ctx, t.GetChild(i), includeAll, nodes);
+                Visit(ctx, t.GetChild(i), includeAll, visualDetail, nodes);
         }
 
         private static Behaviour FirstEnabledHandler(Transform t)
@@ -258,21 +277,77 @@ namespace Yoji.EditorDebug.Ui
             return null;
         }
 
-        private static Node BuildNode(UiContext ctx, Transform t, Graphic graphic, Behaviour handler)
+        internal static Node BuildNode(UiContext ctx, Transform t, Graphic graphic, Behaviour handler, bool visualDetail = false)
         {
             var selectable = t.GetComponent<Selectable>();
             UiContext.GroupState(t, out float alpha, out bool groupInteractable, out _);
             var rectTransform = t as RectTransform;
-            return new Node
+            var screen = rectTransform != null ? ctx.ScreenRect(rectTransform) : default;
+            var label = LabelOf(t, graphic, out var textGraphic);
+            var node = new Node
             {
                 Transform = t,
                 Id = ctx.IdOf(t),
                 Type = TypeName(t, handler),
-                Screen = rectTransform != null ? ctx.ScreenRect(rectTransform) : default,
+                Screen = screen,
                 Visible = alpha > 0f && (graphic == null || graphic.enabled),
                 Interactable = selectable != null ? selectable.IsInteractable() : groupInteractable,
                 RaycastTarget = graphic != null && graphic.raycastTarget,
-                Text = LabelOf(t, graphic),
+                Text = label,
+                TextOverflow = UiContext.IsTextOverflowing(textGraphic),
+                Value = UiContext.ValueOf(t, k_MaxTextChars),
+            };
+            if (rectTransform != null && TryComputeVisibleRect(ctx, t, screen, out var visibleRect))
+            {
+                node.Clipped = true;
+                node.VisibleRect = visibleRect;
+            }
+            if (visualDetail)
+            {
+                if (t.TryGetComponent<Image>(out var image) && image.sprite != null)
+                    node.Sprite = image.sprite.name;
+                node.FontSize = UiContext.FontSizeOf(textGraphic);
+            }
+            return node;
+        }
+
+        internal static bool TryComputeVisibleRect(UiContext ctx, Transform t, Rect screen, out Rect visibleRect)
+        {
+            visibleRect = screen;
+            if (!ctx.TryGetClipRect(t, out var clip))
+                return false;
+            float xMin = Mathf.Max(screen.xMin, clip.xMin);
+            float yMin = Mathf.Max(screen.yMin, clip.yMin);
+            float xMax = Mathf.Min(screen.xMax, clip.xMax);
+            float yMax = Mathf.Min(screen.yMax, clip.yMax);
+            if (xMax <= xMin || yMax <= yMin)
+            {
+                visibleRect = new Rect(
+                    Mathf.Clamp(screen.center.x, clip.xMin, clip.xMax),
+                    Mathf.Clamp(screen.center.y, clip.yMin, clip.yMax),
+                    0f, 0f);
+                return true;
+            }
+            if (xMin > screen.xMin + 0.5f || yMin > screen.yMin + 0.5f
+                || xMax < screen.xMax - 0.5f || yMax < screen.yMax - 0.5f)
+            {
+                visibleRect = Rect.MinMaxRect(xMin, yMin, xMax, yMax);
+                return true;
+            }
+            return false;
+        }
+
+        private static JObject ScalerJson(Canvas canvas)
+        {
+            if (canvas == null || !canvas.TryGetComponent<CanvasScaler>(out var scaler) || !scaler.enabled)
+                return null;
+            return new JObject
+            {
+                ["uiScaleMode"] = scaler.uiScaleMode.ToString(),
+                ["refW"] = Mathf.RoundToInt(scaler.referenceResolution.x),
+                ["refH"] = Mathf.RoundToInt(scaler.referenceResolution.y),
+                ["match"] = Math.Round((double)scaler.matchWidthOrHeight, 3),
+                ["scaleFactor"] = Math.Round((double)canvas.scaleFactor, 4),
             };
         }
 
@@ -312,34 +387,60 @@ namespace Yoji.EditorDebug.Ui
             return graphic != null ? graphic.GetType().Name : "GameObject";
         }
 
-        private static string LabelOf(Transform t, Graphic own)
+        private static string LabelOf(Transform t, Graphic own, out Graphic textGraphic)
         {
+            textGraphic = null;
             string text = own != null ? UiContext.TextOf(own) : null;
-            if (text == null)
+            if (text != null)
+            {
+                textGraphic = own;
+            }
+            else
             {
                 t.GetComponentsInChildren(false, s_Graphics);
                 for (int i = 0; i < s_Graphics.Count && text == null; i++)
+                {
                     text = UiContext.TextOf(s_Graphics[i]);
+                    if (text != null)
+                        textGraphic = s_Graphics[i];
+                }
             }
             if (text != null && text.Length > k_MaxTextChars)
                 text = text.Substring(0, k_MaxTextChars);
             return text;
         }
 
-        private static JObject NodeJson(UiContext ctx, Node node) => new JObject
+        internal static JObject NodeJson(UiContext ctx, Node node)
         {
-            ["id"] = node.Id,
-            ["iid"] = node.Transform.gameObject.GetInstanceID(),
-            ["path"] = UiContext.FullPath(node.Transform),
-            ["type"] = node.Type,
-            ["text"] = node.Text,
-            ["rect"] = ctx.RectJson(node.Screen),
-            ["visible"] = node.Visible,
-            ["interactable"] = node.Interactable,
-            ["raycastTarget"] = node.RaycastTarget,
-            ["hitTop"] = node.HitTop,
-            ["coveredBy"] = node.CoveredBy,
-        };
+            var json = new JObject
+            {
+                ["id"] = node.Id,
+                ["iid"] = node.Transform.gameObject.GetInstanceID(),
+                ["path"] = UiContext.FullPath(node.Transform),
+                ["type"] = node.Type,
+                ["text"] = node.Text,
+                ["rect"] = ctx.RectJson(node.Screen),
+                ["visible"] = node.Visible,
+                ["interactable"] = node.Interactable,
+                ["raycastTarget"] = node.RaycastTarget,
+                ["hitTop"] = node.HitTop,
+                ["coveredBy"] = node.CoveredBy,
+            };
+            if (node.Clipped)
+            {
+                json["clipped"] = true;
+                json["visibleRect"] = ctx.RectJson(node.VisibleRect);
+            }
+            if (node.TextOverflow)
+                json["textOverflow"] = true;
+            if (node.Value != null)
+                json["value"] = node.Value;
+            if (node.Sprite != null)
+                json["sprite"] = node.Sprite;
+            if (node.FontSize.HasValue)
+                json["fontSize"] = node.FontSize.Value;
+            return json;
+        }
 
         // 缺省才回退默认值；给了但非法直接报错，免得笔误被静默吞掉
         private static int IntArg(JObject req, string key, int fallback)
