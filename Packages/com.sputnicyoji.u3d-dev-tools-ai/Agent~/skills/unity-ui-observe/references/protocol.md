@@ -8,7 +8,7 @@ Envelope: `{ "ok": bool, "elapsedMs": int, "result": {...} }`; errors use `ok: f
 
 Coordinates in requests and responses are screen pixels with a top-left origin.
 Only display 0 is supported; layers, nodes, guide detection, hit testing, and act exclude other target displays.
-When a project/PID scope is requested or inferred from cwd, automatic discovery requires matching ping identity; `--port` is an explicit override.
+When a project/PID scope is requested or inferred from cwd (including a unique direct child Unity directory), automatic discovery requires matching ping identity; multiple live instances raise `AMBIGUOUS_ENDPOINT`, multiple child Unity projects raise `AMBIGUOUS_PROJECT_ROOT`, and `--port` is an explicit override.
 
 ## GET /ui/snapshot
 

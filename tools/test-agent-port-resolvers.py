@@ -176,13 +176,95 @@ class PortResolverTests(unittest.TestCase):
                 ]},
             )
 
-            with self.assertRaises(SystemExit) as ctx:
+            with self.assertRaises(self.resolver.EndpointResolutionError) as ctx:
                 self._resolve(project=str(self.project))
 
+            self.assertEqual(ctx.exception.code, "AMBIGUOUS_ENDPOINT")
             text = str(ctx.exception)
             self.assertIn("ambiguous test-runner-mcp instances", text)
             self.assertIn("pid=101", text)
             self.assertIn("pid=202", text)
+            self.assertEqual(2, len(ctx.exception.context["candidates"]))
+
+    def test_ambiguous_endpoint_cli_emits_structured_json_error(self) -> None:
+        client_path = ROOT / "Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/skills/test-runner-mcp/client.py"
+        spec = importlib.util.spec_from_file_location("review_tr_client", client_path)
+        client = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"port_resolver": self.resolver}):
+            spec.loader.exec_module(client)
+        with ping_server("test-runner-mcp", project_root=str(self.project), process_id=101) as port1, ping_server("test-runner-mcp", project_root=str(self.project), process_id=202) as port2:
+            write_json(
+                self.project / ".u3d-ai-linker" / "ports.json",
+                {"instances": [
+                    {"serviceId": "test-runner-mcp", "host": "127.0.0.1", "port": port1, "processId": 101, "projectRoot": str(self.project), "instanceId": "a"},
+                    {"serviceId": "test-runner-mcp", "host": "127.0.0.1", "port": port2, "processId": 202, "projectRoot": str(self.project), "instanceId": "b"},
+                ]},
+            )
+            output = io.StringIO()
+            with patch.object(sys, "argv", ["client.py", "--project", str(self.project), "ping"]), redirect_stdout(output):
+                status = client.main()
+        self.assertEqual(1, status)
+        payload = json.loads(output.getvalue())
+        self.assertEqual(0, payload["httpStatus"])
+        self.assertEqual("AMBIGUOUS_ENDPOINT", payload["body"]["error"]["code"])
+        self.assertEqual(2, len(payload["body"]["error"]["context"]["candidates"]))
+
+    def test_posix_global_registry_dirs_follow_xdg_and_apple_locations(self) -> None:
+        xdg_dir = self.root / "xdg"
+        fake_home = self.root / "home"
+        app_support = fake_home / "Library" / "Application Support"
+        write_json(
+            registry_path(app_support),
+            {"instances": [{"serviceId": "test-runner-mcp", "host": "127.0.0.1", "port": 21955, "processId": 505, "projectRoot": str(self.project), "instanceId": "mac"}]},
+        )
+        with ping_server("test-runner-mcp", project_root=str(self.project), process_id=505) as port:
+            write_json(
+                registry_path(app_support),
+                {"instances": [{"serviceId": "test-runner-mcp", "host": "127.0.0.1", "port": port, "processId": 505, "projectRoot": str(self.project), "instanceId": "mac"}]},
+            )
+            with patch.object(self.resolver.sys, "platform", "darwin"), patch.object(self.resolver.Path, "home", return_value=fake_home), patch.dict(os.environ, {"XDG_DATA_HOME": str(xdg_dir)}):
+                dirs = self.resolver._global_registry_dirs()
+                self.assertEqual(dirs[0], xdg_dir)
+                self.assertEqual(dirs[1], fake_home / ".local" / "share")
+                self.assertEqual(dirs[2], app_support)
+                host, resolved_port, source = self._resolve(project=str(self.project))
+        self.assertEqual(("127.0.0.1", port, "global-registry"), (host, resolved_port, source))
+
+        local_share = fake_home / ".local" / "share"
+        with ping_server("test-runner-mcp", project_root=str(self.project), process_id=606) as port:
+            write_json(
+                registry_path(local_share),
+                {"instances": [{"serviceId": "test-runner-mcp", "host": "127.0.0.1", "port": port, "processId": 606, "projectRoot": str(self.project), "instanceId": "lin"}]},
+            )
+            with patch.object(self.resolver.sys, "platform", "linux"), patch.object(self.resolver.Path, "home", return_value=fake_home), patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("XDG_DATA_HOME", None)
+                dirs = self.resolver._global_registry_dirs()
+                self.assertEqual(dirs, [local_share])
+                host, resolved_port, source = self._resolve(project=str(self.project))
+        self.assertEqual(("127.0.0.1", port, "global-registry"), (host, resolved_port, source))
+
+    def test_unique_direct_child_unity_project_is_inferred_when_upward_misses(self) -> None:
+        workspace = self.root / "repo"
+        child = make_project(workspace / "client")
+        make_project(workspace / ".hidden-fixture")
+        with ping_server("test-runner-mcp", project_root=str(child), process_id=707) as port:
+            write_json(
+                child / ".u3d-ai-linker" / "ports.json",
+                {"instances": [{"serviceId": "test-runner-mcp", "host": "127.0.0.1", "port": port, "processId": 707, "projectRoot": str(child), "instanceId": "child"}]},
+            )
+            with patch.object(self.resolver.Path, "cwd", return_value=workspace):
+                host, resolved_port, source = self._resolve()
+        self.assertEqual(("127.0.0.1", port, "project-registry"), (host, resolved_port, source))
+
+    def test_multiple_direct_child_unity_projects_raise_ambiguous_project_root(self) -> None:
+        workspace = self.root / "multi_repo"
+        child_a = make_project(workspace / "client_a")
+        child_b = make_project(workspace / "client_b")
+        with patch.object(self.resolver.Path, "cwd", return_value=workspace):
+            with self.assertRaises(self.resolver.EndpointResolutionError) as ctx:
+                self._resolve()
+        self.assertEqual(ctx.exception.code, "AMBIGUOUS_PROJECT_ROOT")
+        self.assertEqual(ctx.exception.context["candidates"], [str(child_a.resolve()), str(child_b.resolve())])
 
     def test_pid_disambiguates(self) -> None:
         with ping_server("test-runner-mcp", project_root=str(self.project), process_id=101) as port1, ping_server("test-runner-mcp", project_root=str(self.project), process_id=202) as port2:

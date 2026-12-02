@@ -49,8 +49,8 @@ The package keeps multiple asmdef assemblies internally. Users install one UPM p
 
 ## Tool summary
 
-Automatic endpoint discovery verifies the `/ping` project root and process ID against `--project`, the Unity project inferred from the working directory, and `--pid` when supplied.
-When a project or PID is scoped, discovery fails with `ENDPOINT_IDENTITY_MISMATCH` or `ENDPOINT_NOT_FOUND` instead of falling back to another Editor or an unverified port.
+Automatic endpoint discovery walks up from the working directory (or probes a unique direct child directory when upward lookup finds no Unity project) and verifies the `/ping` project root and process ID against `--project`, the inferred Unity project, and `--pid` when supplied.
+When a project or PID is scoped, discovery fails with `ENDPOINT_IDENTITY_MISMATCH`, `ENDPOINT_NOT_FOUND`, `AMBIGUOUS_PROJECT_ROOT`, or `AMBIGUOUS_ENDPOINT` instead of falling back to another Editor or an unverified port.
 Without either scope, legacy discovery remains available.
 `--port <port>` deliberately overrides discovery; use it only for a known endpoint.
 
