@@ -238,7 +238,7 @@ namespace Yoji.EditorCore.Ports
             return policy.OverrideBasePort <= 0 && policy.Mode == ServicePortMode.Auto;
         }
 
-        private static bool IsStartConflict(Exception exception)
+        internal static bool IsStartConflict(Exception exception)
         {
             var current = exception;
             while (current != null)
@@ -248,7 +248,9 @@ namespace Yoji.EditorCore.Ports
                     return true;
 
                 var http = current as HttpListenerException;
-                if (http != null && (http.ErrorCode == 32 || http.ErrorCode == 87 || http.ErrorCode == 183))
+                // Win32 ERROR_SHARING_VIOLATION(32) / ERROR_INVALID_PARAMETER(87) / ERROR_ALREADY_EXISTS(183)
+                // and POSIX EADDRINUSE on macOS(48) / Linux(98).
+                if (http != null && (http.ErrorCode == 32 || http.ErrorCode == 48 || http.ErrorCode == 87 || http.ErrorCode == 98 || http.ErrorCode == 183))
                     return true;
 
                 current = current.InnerException;

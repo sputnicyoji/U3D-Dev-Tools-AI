@@ -70,6 +70,7 @@ namespace Yoji.U3DAILinker.Tests.Settings
             Assert.AreEqual(AgentSkillSyncState.Missing, Row(rows, "test-runner-mcp").State);
             Assert.AreEqual(AgentSkillSyncState.Missing, Row(rows, "unity-editor-debug-mcp").State);
             Assert.AreEqual(AgentSkillSyncState.SourceMissing, Row(rows, "unity-lua-device-debug").State);
+            Assert.AreEqual(AgentSkillSyncState.SourceMissing, Row(rows, "unity-ui-observe").State);
         }
 
         [Test]
@@ -247,12 +248,13 @@ namespace Yoji.U3DAILinker.Tests.Settings
 
         private static void AssertKnownSkills(AgentSkillStatusRow[] rows)
         {
-            Assert.AreEqual(3, rows.Length);
+            Assert.AreEqual(4, rows.Length);
             Assert.That(rows.Select(r => r.SkillName), Is.EquivalentTo(new[]
             {
                 "test-runner-mcp",
                 "unity-editor-debug-mcp",
                 "unity-lua-device-debug",
+                "unity-ui-observe",
             }));
         }
 

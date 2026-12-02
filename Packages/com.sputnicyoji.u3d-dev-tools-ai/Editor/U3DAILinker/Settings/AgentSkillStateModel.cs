@@ -44,6 +44,7 @@ namespace Yoji.U3DAILinker.Settings
             "test-runner-mcp",
             "unity-editor-debug-mcp",
             "unity-lua-device-debug",
+            "unity-ui-observe",
         };
 
         public static AgentSkillStatusRow[] Build(

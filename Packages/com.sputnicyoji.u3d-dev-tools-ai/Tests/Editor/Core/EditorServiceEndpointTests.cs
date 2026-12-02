@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using NUnit.Framework;
@@ -294,6 +295,40 @@ namespace Yoji.EditorCore.Tests
         private static Exception AddressInUse()
         {
             return new InvalidOperationException("bind failed", new SocketException((int)SocketError.AddressAlreadyInUse));
+        }
+
+        [TestCase(48)]
+        [TestCase(98)]
+        public void IsStartConflict_RecognizesPosixAddressAlreadyInUseErrorCodes(int errno)
+        {
+            Assert.IsTrue(EditorServiceEndpoint.IsStartConflict(new HttpListenerException(errno)));
+        }
+
+        [Test]
+        public void Start_RetriesWhenFactoryThrowsPosixHttpListenerAddressInUse()
+        {
+            var registry = NewRegistry();
+            var projectRecords = new Dictionary<string, ServiceInstanceRecord>();
+            var attempts = new List<int>();
+
+            var endpoint = EditorServiceEndpoint.StartForTests(
+                Definition(),
+                Policy(),
+                Identity(),
+                registry,
+                assignment =>
+                {
+                    attempts.Add(assignment.Port);
+                    if (attempts.Count == 1)
+                        throw new HttpListenerException(48);
+                    return new CallbackDisposable(() => { });
+                },
+                (root, record) => projectRecords[record.InstanceId] = record,
+                (root, id) => projectRecords.Remove(id));
+
+            Assert.AreEqual(2, attempts.Count);
+            Assert.AreNotEqual(attempts[0], endpoint.Record.Port);
+            endpoint.Dispose();
         }
     }
 }

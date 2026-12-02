@@ -17,10 +17,18 @@ namespace Yoji.LuaDeviceDebug.Editor
 
         private static LuaDeviceDebugServer s_Server;
         private static EditorServiceEndpoint s_Endpoint;
+        private static double s_NextHeartbeatAt;
+        private static double s_NextHeartbeatErrorLogAt;
+        private static bool s_HeartbeatSubscribed;
 
         internal static ServicePortDefinition PortDefinitionForTests
         {
             get { return k_PortDefinition; }
+        }
+
+        internal static bool IsHeartbeatSubscribedForTests
+        {
+            get { return s_HeartbeatSubscribed; }
         }
 
         static LuaDeviceDebugEditorBootstrap()
@@ -39,6 +47,13 @@ namespace Yoji.LuaDeviceDebug.Editor
             try
             {
                 s_Endpoint = EditorServiceEndpoint.Start(k_PortDefinition, StartServer);
+                s_NextHeartbeatAt = EditorApplication.timeSinceStartup + 10.0;
+                s_NextHeartbeatErrorLogAt = 0.0;
+                if (!s_HeartbeatSubscribed)
+                {
+                    EditorApplication.update += Heartbeat;
+                    s_HeartbeatSubscribed = true;
+                }
                 var record = s_Endpoint.Record;
                 if (s_Server != null)
                 {
@@ -76,6 +91,12 @@ namespace Yoji.LuaDeviceDebug.Editor
 
         private static void Stop()
         {
+            if (s_HeartbeatSubscribed)
+            {
+                EditorApplication.update -= Heartbeat;
+                s_HeartbeatSubscribed = false;
+            }
+
             if (s_Endpoint != null)
             {
                 s_Endpoint.Dispose();
@@ -83,6 +104,33 @@ namespace Yoji.LuaDeviceDebug.Editor
             }
 
             s_Server = null;
+            s_NextHeartbeatAt = 0.0;
+            s_NextHeartbeatErrorLogAt = 0.0;
+        }
+
+        private static void Heartbeat()
+        {
+            if (s_Endpoint == null)
+                return;
+
+            var now = EditorApplication.timeSinceStartup;
+            if (now < s_NextHeartbeatAt)
+                return;
+
+            s_NextHeartbeatAt = now + 10.0;
+
+            try
+            {
+                s_Endpoint.Heartbeat(true);
+            }
+            catch (Exception e)
+            {
+                if (now >= s_NextHeartbeatErrorLogAt)
+                {
+                    s_NextHeartbeatErrorLogAt = now + 60.0;
+                    Debug.LogError("[LuaDeviceDebug] 心跳刷新失败: " + e.Message);
+                }
+            }
         }
     }
 }

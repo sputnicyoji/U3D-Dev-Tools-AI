@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,12 +89,50 @@ def test_no_tracked_python_bytecode_under_agent_assets() -> None:
     assert offenders == [], "tracked bytecode under Agent~: " + ", ".join(offenders)
 
 
+def test_global_skill_installers_exist_and_install_to_both_homes() -> None:
+    tmp = Path(tempfile.mkdtemp(prefix="skill-install-test-"))
+    try:
+        pwsh = shutil.which("pwsh") or shutil.which("powershell")
+        sh = shutil.which("sh")
+        for skill in sorted(EXPECTED):
+            skill_dir = SKILLS_ROOT / skill
+            install_sh = skill_dir / "install.sh"
+            install_ps1 = skill_dir / "install.ps1"
+            assert install_sh.is_file(), f"missing {install_sh}"
+            assert install_ps1.is_file(), f"missing {install_ps1}"
+            raw_sh = install_sh.read_bytes()
+            assert b"\r" not in raw_sh, f"{install_sh} must use LF line endings for POSIX sh"
+            text_sh = raw_sh.decode("utf-8")
+            assert ".agents/skills" in text_sh and ".claude/skills" in text_sh
+
+            if pwsh:
+                ps_home = tmp / "ps_home"
+                subprocess.run([pwsh, "-NoProfile", "-File", str(install_ps1), "-HomeDir", str(ps_home)], check=True, capture_output=True, text=True)
+                for root_name in (".agents", ".claude"):
+                    dst = ps_home / root_name / "skills" / skill
+                    assert (dst / "SKILL.md").is_file(), f"missing {dst / 'SKILL.md'}"
+                    assert (dst / "client.py").is_file(), f"missing {dst / 'client.py'}"
+                    assert (dst / "port_resolver.py").is_file(), f"missing {dst / 'port_resolver.py'}"
+
+            if sh:
+                sh_home = tmp / "sh_home"
+                subprocess.run([sh, str(install_sh), str(sh_home)], check=True, capture_output=True, text=True)
+                for root_name in (".agents", ".claude"):
+                    dst = sh_home / root_name / "skills" / skill
+                    assert (dst / "SKILL.md").is_file(), f"missing {dst / 'SKILL.md'}"
+                    assert (dst / "client.py").is_file(), f"missing {dst / 'client.py'}"
+                    assert (dst / "port_resolver.py").is_file(), f"missing {dst / 'port_resolver.py'}"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     for test in [
         test_exact_skill_directories,
         test_each_skill_is_operational_and_project_aware,
         test_reference_files_exist_for_long_protocols,
         test_no_tracked_python_bytecode_under_agent_assets,
+        test_global_skill_installers_exist_and_install_to_both_homes,
     ]:
         test()
         print("OK", test.__name__)

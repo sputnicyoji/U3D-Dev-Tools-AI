@@ -16,5 +16,14 @@ namespace Yoji.LuaDeviceDebug.Tests
             Assert.AreEqual(LuaDeviceDebugPackage.EditorPortOffset, definition.Offset);
             CollectionAssert.AreEqual(new[] { LuaDeviceDebugPackage.DefaultPort }, definition.LegacyPorts);
         }
+
+        [Test]
+        public void HeartbeatMethod_IsDeclaredForEditorUpdateRegistration()
+        {
+            var method = typeof(LuaDeviceDebugEditorBootstrap).GetMethod(
+                "Heartbeat",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(method, "LuaDeviceDebugEditorBootstrap must define Heartbeat() for EditorApplication.update.");
+        }
     }
 }

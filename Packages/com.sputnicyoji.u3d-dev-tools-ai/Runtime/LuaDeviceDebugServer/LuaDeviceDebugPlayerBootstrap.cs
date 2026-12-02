@@ -1,10 +1,10 @@
-#if DEVELOPMENT_BUILD && !UNITY_EDITOR
 using UnityEngine;
 
 namespace Yoji.LuaDeviceDebug
 {
     internal static class LuaDeviceDebugPlayerBootstrap
     {
+#if DEVELOPMENT_BUILD && !UNITY_EDITOR
         private static LuaDeviceDebugServer s_Server;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
@@ -43,6 +43,6 @@ namespace Yoji.LuaDeviceDebug
             s_Server.Stop();
             s_Server = null;
         }
+#endif
     }
 }
-#endif

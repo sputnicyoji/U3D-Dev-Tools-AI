@@ -1,5 +1,9 @@
+using System.IO;
+using System.Linq;
 using System.Reflection;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace Yoji.LuaDeviceDebug.Tests
@@ -59,6 +63,20 @@ namespace Yoji.LuaDeviceDebug.Tests
                 "Yoji.LuaDeviceDebug.Server must declare [assembly: AlwaysLinkAssembly] so IL2CPP preserves LuaDeviceDebugPlayerBootstrap.");
             var bootstrapType = serverAssembly.GetType("Yoji.LuaDeviceDebug.LuaDeviceDebugPlayerBootstrap", false);
             Assert.IsNotNull(bootstrapType, "Expected LuaDeviceDebugPlayerBootstrap in Yoji.LuaDeviceDebug.Server.");
+        }
+
+        [Test]
+        public void ServerAsmdef_ExcludesWebGL()
+        {
+            var pkgInfo = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(LuaDeviceDebugPackage).Assembly);
+            Assert.IsNotNull(pkgInfo, "Expected PackageInfo for Yoji.LuaDeviceDebug.Runtime.");
+            var asmdefPath = Path.Combine(pkgInfo.resolvedPath, "Runtime", "LuaDeviceDebugServer", "Yoji.LuaDeviceDebug.Server.asmdef");
+            Assert.IsTrue(File.Exists(asmdefPath), "Missing asmdef at " + asmdefPath);
+
+            var doc = JObject.Parse(File.ReadAllText(asmdefPath));
+            var excluded = doc["excludePlatforms"] as JArray;
+            Assert.IsNotNull(excluded);
+            CollectionAssert.Contains(excluded.Select(t => (string)t).ToArray(), "WebGL");
         }
     }
 }
