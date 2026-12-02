@@ -1,7 +1,7 @@
 # UI observe protocol
 
 The endpoints live on the EditorDebug service. `/ui/snapshot` and `/ui/hit` accept GET query parameters or a JSON POST body;
-`/ui/act` accepts only POST with `Content-Type: application/json`.
+`/ui/act` and `/ui/wait` accept only POST with `Content-Type: application/json`; `/ui/viewport` accepts GET (read-only query) or POST with `Content-Type: application/json`.
 Requests carrying an `Origin` header are rejected; the listener itself answers `400 Invalid host` for any `Host` other than `127.0.0.1`.
 Query parameters are honoured only on `/ui/snapshot` and `/ui/hit`; every other route takes a JSON body.
 Envelope: `{ "ok": bool, "elapsedMs": int, "result": {...} }`; errors use `ok: false` and `error`.
@@ -52,6 +52,14 @@ points that pass through form `holeRect` (precision +-step). `targetId` is the s
 
 Result: `x`, `y`, `screen`, `top` (id of the top hit graphic), `clickHandler` (object that receives the click),
 `total`, `hits` (up to 8, topmost first, each `id`, `type`, `sortingOrder`, `depth`).
+
+## GET|POST /ui/viewport
+
+Query or switch GameView fixed pixel resolution without accumulating duplicate custom presets:
+
+- `GET /ui/viewport` (or `POST /ui/viewport` with `{}`): returns `{screen: {w, h}, safeArea: {x, y, w, h}, selectedIndex, customSlotActive}`.
+- `POST /ui/viewport` with `{"w": int, "h": int}` (`64..8192`): saves the initial `selectedIndex` if not already overridden, reuses an existing matching `FixedResolution` preset or maintains a single temporary `"u3d-ai-viewport"` slot, repaints `GameView`, and in PlayMode waits 2 PlayMode frames so `CanvasScaler` and layouts settle before returning `{screen, safeArea, selectedIndex, customSlotActive}`.
+- `POST /ui/viewport` with `{"reset": true}`: restores the saved `selectedIndex` and removes the `"u3d-ai-viewport"` slot (`customSlotActive: false`).
 
 ## Ids
 

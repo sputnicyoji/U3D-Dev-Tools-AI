@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using UnityEditor;
+using UnityEngine;
 using UnityEngine.LowLevel;
 using Yoji.EditorCore;
 
@@ -14,15 +15,20 @@ namespace Yoji.EditorDebug.Ui
         private sealed class Request
         {
             public Func<object> Work;
+            public int RemainingFrames;
+            public int LastFrameSeen;
             public readonly TaskCompletionSource<object> Completion = new TaskCompletionSource<object>();
         }
 
-        private static readonly Queue<Request> s_Pending = new Queue<Request>();
+        private static readonly List<Request> s_Pending = new List<Request>();
 
         public static object Run(Func<object> work, out long elapsedMs)
+            => Run(work, out elapsedMs, 1);
+
+        public static object Run(Func<object> work, out long elapsedMs, int minFrames)
         {
             var timer = Stopwatch.StartNew();
-            var request = new Request { Work = work };
+            var request = new Request { Work = work, RemainingFrames = Math.Max(1, minFrames) };
             MainThreadDispatcher.Run(() =>
             {
                 if (!EditorApplication.isPlaying)
@@ -32,7 +38,8 @@ namespace Yoji.EditorDebug.Ui
                 else
                 {
                     Install();
-                    s_Pending.Enqueue(request);
+                    request.LastFrameSeen = Time.frameCount;
+                    s_Pending.Add(request);
                     EditorApplication.QueuePlayerLoopUpdate();
                 }
                 return null;
@@ -62,8 +69,23 @@ namespace Yoji.EditorDebug.Ui
 
         private static void Pump()
         {
-            while (s_Pending.Count != 0)
-                Complete(s_Pending.Dequeue());
+            int frame = Time.frameCount;
+            for (int i = s_Pending.Count - 1; i >= 0; i--)
+            {
+                var request = s_Pending[i];
+                if (request.LastFrameSeen != frame)
+                {
+                    request.LastFrameSeen = frame;
+                    request.RemainingFrames--;
+                }
+                if (request.RemainingFrames <= 0)
+                {
+                    s_Pending.RemoveAt(i);
+                    Complete(request);
+                }
+            }
+            if (s_Pending.Count > 0)
+                EditorApplication.QueuePlayerLoopUpdate();
         }
 
         private static void Complete(Request request)
@@ -80,8 +102,9 @@ namespace Yoji.EditorDebug.Ui
 
         private static void Cancel()
         {
-            while (s_Pending.Count != 0)
-                s_Pending.Dequeue().Completion.TrySetCanceled();
+            for (int i = 0; i < s_Pending.Count; i++)
+                s_Pending[i].Completion.TrySetCanceled();
+            s_Pending.Clear();
         }
     }
 }

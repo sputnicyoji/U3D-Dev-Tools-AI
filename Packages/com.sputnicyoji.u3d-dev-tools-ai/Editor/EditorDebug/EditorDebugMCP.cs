@@ -146,10 +146,10 @@ namespace Yoji.EditorDebug
                 GuardUiWrite(path, ctx.Request.HttpMethod, ctx.Request.ContentType);
                 var body = RequestBodyReader.ReadUtf8(ctx.Request.InputStream, ctx.Request.ContentLength64);
                 var req = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
-                // 只给只读的 /ui/ 端点开 GET 查询参数：跨站 <img> GET 不带 Origin，对 /invoke、/ui/act 开放就能触发调用或点击
+                // 只给只读的 /ui/snapshot 与 /ui/hit 开 GET 查询参数：跨站 <img> GET 不带 Origin，对 /invoke、/ui/act 开放就能触发调用或点击
                 if (path == "/ui/snapshot" || path == "/ui/hit")
                     MergeQuery(ctx.Request.QueryString, req);
-                envelope = Route(path, req);
+                envelope = Route(path, ctx.Request.HttpMethod, req);
             }
             catch (Exception e)
             {
@@ -158,7 +158,7 @@ namespace Yoji.EditorDebug
             WriteResponse(ctx, envelope);
         }
 
-        private static JObject Route(string path, JObject req)
+        private static JObject Route(string path, string method, JObject req)
         {
             switch (path)
             {
@@ -188,21 +188,38 @@ namespace Yoji.EditorDebug
                     if (UiWorldActor.IsWorldRequest(req))
                         return RunWorldAct(req);
                     return RunOnMain(() => UiActor.Act(req, live: true), gameFrame: true);
+                case "/ui/viewport":
+                {
+                    bool isPost = string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase);
+                    var payload = UiViewport.Execute(req, allowMutate: isPost, out long elapsed);
+                    return new JObject { ["ok"] = true, ["elapsedMs"] = elapsed, ["result"] = payload };
+                }
                 default:
                     return ErrorEnvelope(new ArgumentException("unknown endpoint: " + path));
             }
         }
 
-        /// /ui/act 是本服务第一个 UI 写操作，只收 POST + application/json：跨站页面发 JSON 必先 CORS 预检，
+        /// UI 写操作只收 POST + application/json：跨站页面发 JSON 必先 CORS 预检，
         /// 预检带 Origin 已被拒；form/text 这类免预检的简单请求在这里挡掉。
         internal static void GuardUiWrite(string path, string method, string contentType)
         {
-            if (path != "/ui/act")
+            if (path == "/ui/act" || path == "/ui/wait")
+            {
+                if (!string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException(path + " only accepts POST");
+                if (contentType == null || !contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException(path + " requires Content-Type: application/json");
                 return;
-            if (!string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
-                throw new UnauthorizedAccessException("ui/act only accepts POST");
-            if (contentType == null || !contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
-                throw new UnauthorizedAccessException("ui/act requires Content-Type: application/json");
+            }
+            if (path == "/ui/viewport")
+            {
+                if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
+                    return;
+                if (!string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException("/ui/viewport only accepts GET or POST");
+                if (contentType == null || !contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException("/ui/viewport POST requires Content-Type: application/json");
+            }
         }
 
         /// GET 查询参数并入请求体（body 同名字段优先），让 /ui/hit?x=&y= 与 POST JSON 两种写法等价。

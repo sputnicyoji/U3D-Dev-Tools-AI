@@ -116,6 +116,72 @@ namespace Yoji.EditorDebug.Tests
             Assert.That(dropDst.GetComponent<TestPointerRecorder>().Drops, Is.EqualTo(1));
         }
 
+        [UnityTest]
+        public IEnumerator HttpViewport_QueriesSwitchesSettlesAndResetsCleanly()
+        {
+            var root = new GameObject("ViewportRoot", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            m_Root = root;
+            root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = root.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1080, 1920);
+            scaler.matchWidthOrHeight = 0.5f;
+            yield return null;
+
+            int port = (int)System.Type.GetType("Yoji.EditorDebug.EditorDebugMCP, Yoji.EditorDebug.Editor")
+                .GetField("s_Port", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+
+            System.Exception failure = null;
+            JObject initial = null;
+            JObject portrait = null;
+            JObject landscape = null;
+            JObject reset = null;
+
+            var queryTask = Task.Run(() => ReadRaw(port, "/ui/viewport"));
+            while (!queryTask.IsCompleted) yield return null;
+            try { initial = queryTask.GetAwaiter().GetResult(); }
+            catch (System.Exception ex) { failure = ex; }
+
+            if (failure == null)
+            {
+                var portraitTask = Task.Run(() => PostJson(port, "/ui/viewport", new JObject { ["w"] = 1081, ["h"] = 1921 }));
+                while (!portraitTask.IsCompleted) yield return null;
+                try { portrait = portraitTask.GetAwaiter().GetResult(); }
+                catch (System.Exception ex) { failure = ex; }
+            }
+
+            if (failure == null)
+            {
+                var landscapeTask = Task.Run(() => PostJson(port, "/ui/viewport", new JObject { ["w"] = 1280, ["h"] = 720 }));
+                while (!landscapeTask.IsCompleted) yield return null;
+                try { landscape = landscapeTask.GetAwaiter().GetResult(); }
+                catch (System.Exception ex) { failure = ex; }
+            }
+
+            var resetTask = Task.Run(() => PostJson(port, "/ui/viewport", new JObject { ["reset"] = true }));
+            while (!resetTask.IsCompleted) yield return null;
+            try { reset = resetTask.GetAwaiter().GetResult(); }
+            catch (System.Exception ex) { if (failure == null) failure = ex; }
+
+            if (failure != null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+
+            Assert.That((bool)initial["ok"], Is.True, initial.ToString());
+            int initialIndex = (int)initial["result"]["selectedIndex"];
+            Assert.That((bool)portrait["ok"], Is.True, portrait.ToString());
+            Assert.That((int)portrait["result"]["screen"]["w"], Is.EqualTo(1081), portrait.ToString());
+            Assert.That((int)portrait["result"]["screen"]["h"], Is.EqualTo(1921), portrait.ToString());
+            Assert.That((bool)portrait["result"]["customSlotActive"], Is.True, portrait.ToString());
+
+            Assert.That((bool)landscape["ok"], Is.True, landscape.ToString());
+            Assert.That((int)landscape["result"]["screen"]["w"], Is.EqualTo(1280), landscape.ToString());
+            Assert.That((int)landscape["result"]["screen"]["h"], Is.EqualTo(720), landscape.ToString());
+
+            Assert.That((bool)reset["ok"], Is.True, reset.ToString());
+            Assert.That((bool)reset["result"]["customSlotActive"], Is.False, reset.ToString());
+            Assert.That((int)reset["result"]["selectedIndex"], Is.EqualTo(initialIndex), reset.ToString());
+        }
+
         private void SetViewport()
         {
             var assembly = typeof(UnityEditor.Editor).Assembly;
@@ -159,6 +225,15 @@ namespace Yoji.EditorDebug.Tests
                 WriteReceipt(path.StartsWith("/ui/snapshot") ? "snapshot" : "hit", new JObject { ["request"] = path, ["response"] = result });
                 return result;
             }
+        }
+
+        private static JObject ReadRaw(int port, string path)
+        {
+            var request = WebRequest.CreateHttp("http://127.0.0.1:" + port + path);
+            request.Timeout = 15000;
+            using (var response = request.GetResponse())
+            using (var reader = new System.IO.StreamReader(response.GetResponseStream()))
+                return JObject.Parse(reader.ReadToEnd());
         }
 
         private static JObject PostJson(int port, string path, JObject body)

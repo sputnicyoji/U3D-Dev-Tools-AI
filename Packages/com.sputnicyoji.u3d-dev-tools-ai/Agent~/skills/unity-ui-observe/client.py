@@ -101,6 +101,24 @@ def cmd_world(args: argparse.Namespace) -> dict[str, Any]:
                                   "camera": args.camera})
 
 
+def cmd_viewport(args: argparse.Namespace) -> dict[str, Any]:
+    has_size = args.size is not None
+    has_wh = args.w is not None or args.h is not None
+    if args.reset and (has_size or has_wh):
+        return {"ok": False, "error": {"type": "ArgumentException", "message": "--reset cannot be combined with --size/--w/--h"}}
+    if has_size and has_wh:
+        return {"ok": False, "error": {"type": "ArgumentException", "message": "--size and --w/--h are mutually exclusive"}}
+    if has_wh and (args.w is None or args.h is None):
+        return {"ok": False, "error": {"type": "ArgumentException", "message": "--w and --h must both be provided"}}
+    if args.reset:
+        return post(args, "/ui/viewport", {"reset": True})
+    if has_size:
+        return post(args, "/ui/viewport", {"w": args.size[0], "h": args.size[1]})
+    if has_wh:
+        return post(args, "/ui/viewport", {"w": args.w, "h": args.h})
+    return get(args, "/ui/viewport", {})
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="client.py", description="Semantic uGUI observation (read-only)")
     p.add_argument("--host", default=DEFAULT_HOST)
@@ -153,6 +171,13 @@ def build_parser() -> argparse.ArgumentParser:
     sw.add_argument("--steps", type=int, help="frames for the move/scroll/pinch")
     sw.add_argument("--camera", help="scene path of the camera to project with (default: Camera.main, then by depth)")
     sw.set_defaults(func=cmd_world)
+
+    svp = sub.add_parser("viewport", help="query or set fixed GameView pixel resolution, or --reset back to the prior preset")
+    svp.add_argument("--size", type=int, nargs=2, metavar=("W", "H"), help="switch GameView to fixed WxH pixels")
+    svp.add_argument("--w", type=int, help="width in pixels (pair with --h)")
+    svp.add_argument("--h", type=int, help="height in pixels (pair with --w)")
+    svp.add_argument("--reset", action="store_true", help="restore saved preset and remove temporary slot")
+    svp.set_defaults(func=cmd_viewport)
     return p
 
 

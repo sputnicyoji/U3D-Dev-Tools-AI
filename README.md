@@ -92,13 +92,15 @@ python client.py guide
 python client.py snapshot --max 100
 python client.py hit --x 120 --y 640
 python client.py act --id CityHud/SafeArea/BuildButton
-python client.py act --id <scroll-or-joystick-id> --to 443 1200
+python client.py act --id <scroll-or-joystick-id> --to-id <target-id>
+python client.py viewport --size 1080 1920
+python client.py viewport --reset
 python client.py world --path <scene-path-of-a-world-object>
 python client.py world --cell 12 34
 python client.py world --at 540 960 --action pinch --scale 1.5
 ```
 
-Requests that carry an `Origin` header are rejected by the Editor Debug service. `/ui/act` accepts only POST with `Content-Type: application/json`.
+Requests that carry an `Origin` header are rejected by the Editor Debug service. `/ui/act`, mutating `/ui/viewport`, and `/ui/wait` accept only POST with `Content-Type: application/json`.
 
 ### Lua Device Debug
 

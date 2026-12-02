@@ -536,6 +536,23 @@ namespace Yoji.EditorDebug.Tests
             Assert.Throws<System.UnauthorizedAccessException>(() => EditorDebugMCP.GuardUiWrite("/ui/act", "POST", "text/plain"));
             EditorDebugMCP.GuardUiWrite("/ui/act", "POST", "application/json; charset=utf-8");
             EditorDebugMCP.GuardUiWrite("/ui/snapshot", "GET", null);
+
+            EditorDebugMCP.GuardUiWrite("/ui/viewport", "GET", null);
+            Assert.Throws<System.UnauthorizedAccessException>(() => EditorDebugMCP.GuardUiWrite("/ui/viewport", "PUT", "application/json"));
+            Assert.Throws<System.UnauthorizedAccessException>(() => EditorDebugMCP.GuardUiWrite("/ui/viewport", "POST", "text/plain"));
+            EditorDebugMCP.GuardUiWrite("/ui/viewport", "POST", "application/json; charset=utf-8");
+
+            Assert.Throws<System.UnauthorizedAccessException>(() => EditorDebugMCP.GuardUiWrite("/ui/wait", "GET", null));
+            Assert.Throws<System.UnauthorizedAccessException>(() => EditorDebugMCP.GuardUiWrite("/ui/wait", "POST", "text/plain"));
+            EditorDebugMCP.GuardUiWrite("/ui/wait", "POST", "application/json");
+        }
+
+        [Test]
+        public void Viewport_RejectsInvalidArguments()
+        {
+            Assert.Throws<System.ArgumentException>(() => UiViewport.Execute(new JObject { ["w"] = 10 }, allowMutate: true, out _));
+            Assert.Throws<System.ArgumentException>(() => UiViewport.Execute(new JObject { ["w"] = 1080 }, allowMutate: true, out _));
+            Assert.Throws<System.ArgumentException>(() => UiViewport.Execute(new JObject { ["reset"] = true, ["w"] = 1080, ["h"] = 1920 }, allowMutate: true, out _));
         }
 
         [Test]

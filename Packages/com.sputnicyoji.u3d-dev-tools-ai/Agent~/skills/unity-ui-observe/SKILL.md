@@ -26,7 +26,8 @@ Observation and interaction cover display 0 only; canvases targeting other displ
    A world target that carries a world-space canvas button reports that button as `targetId`; check its layer's `renderMode`.
    Completion: you can say whether a guide is active and what it lets through.
 
-3. Read the controls.
+3. Read the controls (and adjust resolution if testing layouts).
+   Use `viewport --size W H` (`viewport --reset` when done) to switch fixed GameView dimensions with PlayMode settle frames.
    Run `snapshot` (add `--all` only when you need non-interactive graphics, `--detail visual` for `sprite` and `fontSize`).
    Read `meta.safeArea`, per-layer `scaler`, and per-node `visible`, `interactable`, `hitTop`, `coveredBy`, plus sparse `clipped`/`visibleRect`, `textOverflow`, and `value` when present.
    `hitTop=false` with `coveredBy=<id>` names exactly what sits on top.
