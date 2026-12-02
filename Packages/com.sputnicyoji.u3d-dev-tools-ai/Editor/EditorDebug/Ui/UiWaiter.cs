@@ -70,14 +70,14 @@ namespace Yoji.EditorDebug.Ui
             string textEquals = StringArg(req, "textEquals");
             string guide = StringArg(req, "guide");
 
-            int familyCount = (!string.IsNullOrEmpty(until) ? 1 : 0)
+            int familyCount = (until != null ? 1 : 0)
                 + (textContains != null ? 1 : 0)
                 + (textEquals != null ? 1 : 0)
-                + (!string.IsNullOrEmpty(guide) ? 1 : 0);
+                + (guide != null ? 1 : 0);
             if (familyCount != 1)
                 throw new ArgumentException("ui/wait requires exactly one predicate: 'until', 'textContains', 'textEquals', or 'guide'");
 
-            if (!string.IsNullOrEmpty(guide))
+            if (guide != null)
             {
                 if (!string.IsNullOrEmpty(id) || iid.HasValue)
                     throw new ArgumentException("ui/wait 'guide' predicate cannot be combined with 'id' or 'iid'");

@@ -54,7 +54,13 @@ namespace Yoji.EditorDebug.Ui
             {
                 if (w.HasValue || h.HasValue)
                     throw new ArgumentException("ui/viewport 'reset' cannot be combined with 'w' or 'h'");
-                MainThreadDispatcher.Run(() => { ApplyReset(); return null; }, out _);
+                MainThreadDispatcher.Run(() =>
+                {
+                    if (EditorApplication.isPlaying && EditorApplication.isPaused)
+                        throw new InvalidOperationException("ui/viewport requires EditMode or an advancing PlayMode frame; resume the Editor");
+                    ApplyReset();
+                    return null;
+                }, out _);
                 return RunInFrame(() => ReadState(resetFlag: true), out elapsedMs, minFrames: 2);
             }
 
@@ -66,7 +72,13 @@ namespace Yoji.EditorDebug.Ui
             if (w.Value < MinDimension || w.Value > MaxDimension || h.Value < MinDimension || h.Value > MaxDimension)
                 throw new ArgumentException("ui/viewport 'w' and 'h' must be in " + MinDimension + ".." + MaxDimension);
 
-            MainThreadDispatcher.Run(() => { ApplyResolution(w.Value, h.Value); return null; }, out _);
+            MainThreadDispatcher.Run(() =>
+            {
+                if (EditorApplication.isPlaying && EditorApplication.isPaused)
+                    throw new InvalidOperationException("ui/viewport requires EditMode or an advancing PlayMode frame; resume the Editor");
+                ApplyResolution(w.Value, h.Value);
+                return null;
+            }, out _);
             return RunInFrame(ReadState, out elapsedMs, minFrames: 2);
         }
 

@@ -562,6 +562,7 @@ namespace Yoji.EditorDebug.Tests
             Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject { ["id"] = "A" }));
             Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject { ["guide"] = "active", ["id"] = "A" }));
             Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject { ["id"] = "A", ["until"] = "clickable", ["textContains"] = "x" }));
+            Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject { ["id"] = "A", ["until"] = "", ["textEquals"] = "x" }));
             Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject { ["id"] = "A", ["until"] = "clickable", ["timeoutMs"] = 99999 }));
             Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject { ["id"] = "A", ["until"] = "settled" }));
 
