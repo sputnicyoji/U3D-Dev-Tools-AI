@@ -47,3 +47,17 @@ pwsh -File tools/run-editmode.ps1 -Project <test-runner|editor-debug|lua-device-
 - Local debug services bind to loopback by default.
 - Do not add remote listeners or telemetry without an explicit design review.
 - Do not put tokens in Unity `manifest.json` examples.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues on `sputnicyoji/U3D-Dev-Tools-AI`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` plus `docs/adr/`, both created lazily. See `docs/agents/domain.md`.
