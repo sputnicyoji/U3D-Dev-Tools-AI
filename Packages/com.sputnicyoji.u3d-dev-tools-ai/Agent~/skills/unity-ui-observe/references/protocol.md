@@ -61,6 +61,20 @@ Query or switch GameView fixed pixel resolution without accumulating duplicate c
 - `POST /ui/viewport` with `{"w": int, "h": int}` (`64..8192`): saves the initial `selectedIndex` if not already overridden, reuses an existing matching `FixedResolution` preset or maintains a single temporary `"u3d-ai-viewport"` slot, repaints `GameView`, and in PlayMode waits 2 PlayMode frames so `CanvasScaler` and layouts settle before returning `{screen, safeArea, selectedIndex, customSlotActive}`.
 - `POST /ui/viewport` with `{"reset": true}`: restores the saved `selectedIndex` and removes the `"u3d-ai-viewport"` slot (`customSlotActive: false`).
 
+## POST /ui/wait
+
+Body: `{ "id"?: string, "iid"?: int, "until"?: "clickable"|"visible"|"gone", "textContains"?: string, "textEquals"?: string, "guide"?: "active"|"inactive", "timeoutMs"?: int }`.
+
+- `timeoutMs`: integer `1..15000`, default `5000`.
+- Accepts exactly one predicate family per call:
+  - Node state: `id` (+ optional `iid`) + `until` (`clickable`: `visible && interactable && hitTop`; `visible`: `visible == true`; `gone`: absent or `!visible`).
+  - Node text: `id` (+ optional `iid`) + `textContains` or `textEquals`.
+  - Guide state: `guide` in `active | inactive` (cannot combine with `id`/`iid`).
+- Requires active, unpaused PlayMode (refuses immediately otherwise); evaluates once per advancing PlayMode frame inside the PlayerLoop.
+- Response (`ok: true`):
+  - Satisfied: `{satisfied: true, elapsedMs, frames, frame, node|guide}` (`cli` exit code `0`).
+  - Timed out: `{satisfied: false, reason: "timeout", elapsedMs, frames, frame, last}` (`cli` exit code `2`).
+
 ## Ids
 
 `id` is the hierarchy path, with `[i]` only for same-name siblings (scene roots included).

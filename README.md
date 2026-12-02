@@ -93,6 +93,7 @@ python client.py snapshot --max 100
 python client.py hit --x 120 --y 640
 python client.py act --id CityHud/SafeArea/BuildButton
 python client.py act --id <scroll-or-joystick-id> --to-id <target-id>
+python client.py wait --id CityHud/RewardPopup/ClaimBtn --until clickable --timeout-ms 5000
 python client.py viewport --size 1080 1920
 python client.py viewport --reset
 python client.py world --path <scene-path-of-a-world-object>

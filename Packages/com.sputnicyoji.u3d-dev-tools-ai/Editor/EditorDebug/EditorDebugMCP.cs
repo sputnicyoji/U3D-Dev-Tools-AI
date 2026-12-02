@@ -194,6 +194,11 @@ namespace Yoji.EditorDebug
                     var payload = UiViewport.Execute(req, allowMutate: isPost, out long elapsed);
                     return new JObject { ["ok"] = true, ["elapsedMs"] = elapsed, ["result"] = payload };
                 }
+                case "/ui/wait":
+                {
+                    var payload = UiWaiter.Wait(req, out long elapsed);
+                    return new JObject { ["ok"] = true, ["elapsedMs"] = elapsed, ["result"] = payload };
+                }
                 default:
                     return ErrorEnvelope(new ArgumentException("unknown endpoint: " + path));
             }

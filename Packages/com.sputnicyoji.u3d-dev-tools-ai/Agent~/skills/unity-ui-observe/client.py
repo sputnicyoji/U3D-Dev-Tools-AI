@@ -35,19 +35,29 @@ def post(args: argparse.Namespace, path: str, body: dict[str, Any]) -> dict[str,
     return request(args, path, json.dumps({k: v for k, v in body.items() if v is not None}).encode("utf-8"))
 
 
-def request(args: argparse.Namespace, path: str, data: bytes | None) -> dict[str, Any]:
+def request(args: argparse.Namespace, path: str, data: bytes | None, *, socket_timeout: float | None = None) -> dict[str, Any]:
+    effective_timeout = max(args.timeout, socket_timeout) if socket_timeout is not None else args.timeout
     host, port, source = resolve_endpoint(
-        SERVICE_ID, args.host, args.port, DEFAULT_PORT, args.project, args.pid, args.timeout, LEGACY_PORTS
+        SERVICE_ID, args.host, args.port, DEFAULT_PORT, args.project, args.pid, effective_timeout, LEGACY_PORTS
     )
     req = urllib.request.Request(f"http://{host}:{port}{path}", data=data,
                                  headers={"Content-Type": "application/json"} if data is not None else {})
     try:
-        with urllib.request.urlopen(req, timeout=args.timeout) as resp:
+        with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         reason = getattr(e, "reason", e)
         return {"ok": False, "error": {"type": e.__class__.__name__, "message": str(reason),
                                        "context": {"port": port, "source": source}}}
+
+
+def post_with_timeout(args: argparse.Namespace, path: str, body: dict[str, Any], socket_timeout: float) -> dict[str, Any]:
+    return request(
+        args,
+        path,
+        json.dumps({k: v for k, v in body.items() if v is not None}).encode("utf-8"),
+        socket_timeout=socket_timeout,
+    )
 
 
 def cmd_snapshot(args: argparse.Namespace) -> dict[str, Any]:
@@ -119,6 +129,24 @@ def cmd_viewport(args: argparse.Namespace) -> dict[str, Any]:
     return get(args, "/ui/viewport", {})
 
 
+def cmd_wait(args: argparse.Namespace) -> dict[str, Any]:
+    timeout_ms = args.timeout_ms
+    return post_with_timeout(
+        args,
+        "/ui/wait",
+        {
+            "id": args.id,
+            "iid": args.iid,
+            "until": args.until,
+            "textContains": args.text_contains,
+            "textEquals": args.text_equals,
+            "guide": args.guide,
+            "timeoutMs": timeout_ms,
+        },
+        socket_timeout=(timeout_ms or 5000) / 1000.0 + 5.0,
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="client.py", description="Semantic uGUI observation (read-only)")
     p.add_argument("--host", default=DEFAULT_HOST)
@@ -178,6 +206,16 @@ def build_parser() -> argparse.ArgumentParser:
     svp.add_argument("--h", type=int, help="height in pixels (pair with --w)")
     svp.add_argument("--reset", action="store_true", help="restore saved preset and remove temporary slot")
     svp.set_defaults(func=cmd_viewport)
+
+    swait = sub.add_parser("wait", help="wait per PlayMode frame until a deterministic UI or guide predicate holds")
+    swait.add_argument("--id", help="target node id for --until / --text-contains / --text-equals")
+    swait.add_argument("--iid", type=int, help="node iid to disambiguate --id")
+    swait.add_argument("--until", choices=["clickable", "visible", "gone"], help="node state predicate")
+    swait.add_argument("--text-contains", help="substring match on node text")
+    swait.add_argument("--text-equals", help="exact match on node text")
+    swait.add_argument("--guide", choices=["active", "inactive"], help="guide state predicate (cannot combine with --id)")
+    swait.add_argument("--timeout-ms", type=int, default=5000, help="bounded timeout in milliseconds (1..15000, default 5000)")
+    swait.set_defaults(func=cmd_wait)
     return p
 
 
@@ -200,6 +238,9 @@ def main() -> int:
         return 2
     # world：被拒或点中的不是目标（hit_mismatch / unverified）都带 reason
     if args.cmd == "world" and (result.get("result") or {}).get("reason"):
+        return 2
+    # wait：超时（satisfied=false）同样以退出码 2 区分传输/参数错误
+    if args.cmd == "wait" and not (result.get("result") or {}).get("satisfied"):
         return 2
     return 0
 

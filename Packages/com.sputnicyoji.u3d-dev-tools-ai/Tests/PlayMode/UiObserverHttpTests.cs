@@ -182,6 +182,95 @@ namespace Yoji.EditorDebug.Tests
             Assert.That((int)reset["result"]["selectedIndex"], Is.EqualTo(initialIndex), reset.ToString());
         }
 
+        [UnityTest]
+        public IEnumerator HttpWait_EvaluatesDelayedCoroutinesAndBoundedTimeouts()
+        {
+            var root = new GameObject("WaitRoot", typeof(Canvas), typeof(GraphicRaycaster));
+            m_Root = root;
+            root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            if (EventSystem.current == null)
+                m_EventRoot = new GameObject("WaitEvents", typeof(EventSystem));
+
+            var btnGo = new GameObject("ClaimBtn", typeof(RectTransform), typeof(Image), typeof(Button));
+            btnGo.transform.SetParent(root.transform, false);
+            var btnRt = btnGo.GetComponent<RectTransform>();
+            btnRt.anchorMin = btnRt.anchorMax = new Vector2(0.5f, 0.5f);
+            btnRt.sizeDelta = new Vector2(180, 80);
+
+            var labelGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            labelGo.transform.SetParent(btnGo.transform, false);
+            var labelText = labelGo.GetComponent<Text>();
+            labelText.text = "Loading...";
+
+            var blockerGo = new GameObject("Cover", typeof(RectTransform), typeof(TestGuideMask));
+            blockerGo.transform.SetParent(root.transform, false);
+            var blockerRt = blockerGo.GetComponent<RectTransform>();
+            blockerRt.anchorMin = Vector2.zero;
+            blockerRt.anchorMax = Vector2.one;
+            blockerRt.offsetMin = blockerRt.offsetMax = Vector2.zero;
+
+            yield return null;
+            int port = (int)System.Type.GetType("Yoji.EditorDebug.EditorDebugMCP, Yoji.EditorDebug.Editor")
+                .GetField("s_Port", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+
+            // Flip cover off & update text after 4 PlayMode frames via coroutine
+            var runner = root.AddComponent<TestPointerRecorder>();
+            runner.StartCoroutine(FlipAfterFrames(blockerGo, labelText, 4, "Ready!"));
+
+            var clickTask = Task.Run(() => PostJson(port, "/ui/wait", new JObject
+            {
+                ["id"] = "WaitRoot/ClaimBtn",
+                ["until"] = "clickable",
+                ["timeoutMs"] = 5000,
+            }));
+            while (!clickTask.IsCompleted) yield return null;
+            var clickReply = clickTask.GetAwaiter().GetResult();
+            Assert.That((bool)clickReply["ok"], Is.True, clickReply.ToString());
+            Assert.That((bool)clickReply["result"]["satisfied"], Is.True, clickReply.ToString());
+            Assert.That((int)clickReply["result"]["frames"], Is.GreaterThanOrEqualTo(2));
+
+            var textTask = Task.Run(() => PostJson(port, "/ui/wait", new JObject
+            {
+                ["id"] = "WaitRoot/ClaimBtn",
+                ["textContains"] = "Ready",
+                ["timeoutMs"] = 2000,
+            }));
+            while (!textTask.IsCompleted) yield return null;
+            var textReply = textTask.GetAwaiter().GetResult();
+            Assert.That((bool)textReply["result"]["satisfied"], Is.True, textReply.ToString());
+
+            var guideTask = Task.Run(() => PostJson(port, "/ui/wait", new JObject
+            {
+                ["guide"] = "inactive",
+                ["timeoutMs"] = 2000,
+            }));
+            while (!guideTask.IsCompleted) yield return null;
+            var guideReply = guideTask.GetAwaiter().GetResult();
+            Assert.That((bool)guideReply["result"]["satisfied"], Is.True, guideReply.ToString());
+
+            // Unmet predicate times out within bounded timeoutMs and returns last observation
+            var timeoutTask = Task.Run(() => PostJson(port, "/ui/wait", new JObject
+            {
+                ["id"] = "WaitRoot/ClaimBtn",
+                ["until"] = "gone",
+                ["timeoutMs"] = 120,
+            }));
+            while (!timeoutTask.IsCompleted) yield return null;
+            var timeoutReply = timeoutTask.GetAwaiter().GetResult();
+            Assert.That((bool)timeoutReply["ok"], Is.True, timeoutReply.ToString());
+            Assert.That((bool)timeoutReply["result"]["satisfied"], Is.False, timeoutReply.ToString());
+            Assert.That((string)timeoutReply["result"]["reason"], Is.EqualTo("timeout"));
+            Assert.That((string)timeoutReply["result"]["last"]["id"], Is.EqualTo("WaitRoot/ClaimBtn"));
+        }
+
+        private static IEnumerator FlipAfterFrames(GameObject cover, Text label, int frames, string nextText)
+        {
+            for (int i = 0; i < frames; i++)
+                yield return null;
+            cover.SetActive(false);
+            label.text = nextText;
+        }
+
         private void SetViewport()
         {
             var assembly = typeof(UnityEditor.Editor).Assembly;

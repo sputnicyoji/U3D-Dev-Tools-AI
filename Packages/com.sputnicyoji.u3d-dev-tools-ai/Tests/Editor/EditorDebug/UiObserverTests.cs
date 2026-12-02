@@ -556,6 +556,24 @@ namespace Yoji.EditorDebug.Tests
         }
 
         [Test]
+        public void Wait_ValidatesPredicateArgumentsAndRefusesEditMode()
+        {
+            Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject()));
+            Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject { ["id"] = "A" }));
+            Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject { ["guide"] = "active", ["id"] = "A" }));
+            Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject { ["id"] = "A", ["until"] = "clickable", ["textContains"] = "x" }));
+            Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject { ["id"] = "A", ["until"] = "clickable", ["timeoutMs"] = 99999 }));
+            Assert.Throws<System.ArgumentException>(() => UiWaiter.ParseSpec(new JObject { ["id"] = "A", ["until"] = "settled" }));
+
+            var spec = UiWaiter.ParseSpec(new JObject { ["id"] = "Base/BtnOpen", ["until"] = "clickable", ["timeoutMs"] = 250 });
+            Assert.AreEqual(UiWaiter.PredicateKind.Clickable, spec.Kind);
+            Assert.AreEqual(250, spec.TimeoutMs);
+
+            Assert.Throws<System.InvalidOperationException>(() =>
+                UiWaiter.Wait(new JObject { ["id"] = "Base/BtnOpen", ["until"] = "clickable" }, out _));
+        }
+
+        [Test]
         public void Snapshot_InvalidPagingArgument_Throws()
         {
             Assert.Throws<System.ArgumentException>(() => UiObserver.Snapshot(new JObject { ["max"] = "10O" }));

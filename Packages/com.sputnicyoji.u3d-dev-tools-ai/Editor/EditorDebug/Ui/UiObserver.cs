@@ -72,27 +72,7 @@ namespace Yoji.EditorDebug.Ui
                 ResolveHit(ctx, node, nodeSet);
 
             var blocks = new bool[layers.Count];
-            Graphic mask = null;
-            int maskLayer = int.MaxValue;
-            foreach (var graphic in UnityEngine.Object.FindObjectsByType<Graphic>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
-            {
-                // 真实命中只经图元最近 canvas 上的 GraphicRaycaster；没有它的纯展示 canvas 不挡点击
-                if (!graphic.isActiveAndEnabled || !graphic.raycastTarget || UiContext.Culled(graphic) || !ReceivesInput(graphic.canvas))
-                    continue;
-                UiContext.GroupState(graphic.transform, out _, out _, out bool blocksRaycasts);
-                if (!blocksRaycasts || ctx.Coverage(ctx.ScreenRect(graphic.rectTransform)) < BlockingCoverage)
-                    continue;
-                int layer = LayerOf(graphic.transform, layerIndex);
-                if (layer < 0)
-                    continue;
-                blocks[layer] = true;
-                if (UiGuideProbe.IsHostFilter(graphic)
-                    && (layer < maskLayer || (layer == maskLayer && UiContext.CompareHierarchy(graphic.transform, mask.transform) > 0)))
-                {
-                    mask = graphic;
-                    maskLayer = layer;
-                }
-            }
+            var mask = FindGuideMask(ctx, layers, layerIndex, blocks);
 
             // topmost 给最上面能接收点击的层：引导手指这类纯展示的高序 canvas 不算
             var layersJson = new JArray();
@@ -239,9 +219,36 @@ namespace Yoji.EditorDebug.Ui
             return -1;
         }
 
+        internal static Graphic FindGuideMask(UiContext ctx, List<Canvas> layers, Dictionary<Canvas, int> layerIndex, bool[] blocks = null)
+        {
+            Graphic mask = null;
+            int maskLayer = int.MaxValue;
+            foreach (var graphic in UnityEngine.Object.FindObjectsByType<Graphic>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                // 真实命中只经图元最近 canvas 上的 GraphicRaycaster；没有它的纯展示 canvas 不挡点击
+                if (!graphic.isActiveAndEnabled || !graphic.raycastTarget || UiContext.Culled(graphic) || !ReceivesInput(graphic.canvas))
+                    continue;
+                UiContext.GroupState(graphic.transform, out _, out _, out bool blocksRaycasts);
+                if (!blocksRaycasts || ctx.Coverage(ctx.ScreenRect(graphic.rectTransform)) < BlockingCoverage)
+                    continue;
+                int layer = LayerOf(graphic.transform, layerIndex);
+                if (layer < 0)
+                    continue;
+                if (blocks != null)
+                    blocks[layer] = true;
+                if (UiGuideProbe.IsHostFilter(graphic)
+                    && (layer < maskLayer || (layer == maskLayer && UiContext.CompareHierarchy(graphic.transform, mask.transform) > 0)))
+                {
+                    mask = graphic;
+                    maskLayer = layer;
+                }
+            }
+            return mask;
+        }
+
         /// 默认只收可交互控件（挂着启用的 IEventSystemHandler：Selectable、ScrollRect、自定义点击处理等）；
         /// include=all 再放开到全部 Graphic。顺序：根 canvas 按层序（顶先），canvas 内深度优先。
-        private static List<Node> CollectNodes(UiContext ctx, List<Canvas> layers, bool includeAll, bool visualDetail = false)
+        internal static List<Node> CollectNodes(UiContext ctx, List<Canvas> layers, bool includeAll, bool visualDetail = false)
         {
             var nodes = new List<Node>();
             foreach (var canvas in layers)
@@ -266,7 +273,7 @@ namespace Yoji.EditorDebug.Ui
                 Visit(ctx, t.GetChild(i), includeAll, visualDetail, nodes);
         }
 
-        private static Behaviour FirstEnabledHandler(Transform t)
+        internal static Behaviour FirstEnabledHandler(Transform t)
         {
             t.GetComponents(s_Handlers);
             for (int i = 0; i < s_Handlers.Count; i++)
@@ -352,7 +359,7 @@ namespace Yoji.EditorDebug.Ui
         }
 
         /// 对控件中心做一次命中：最顶命中落在控件自身或其子节点上即 hitTop；否则 coveredBy 给压在上面的控件。
-        private static void ResolveHit(UiContext ctx, Node node, HashSet<Transform> nodeSet)
+        internal static void ResolveHit(UiContext ctx, Node node, HashSet<Transform> nodeSet)
         {
             var center = node.Screen.center;
             if (!node.Visible || !ctx.OnScreen(center))
