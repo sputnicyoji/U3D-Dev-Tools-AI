@@ -129,6 +129,11 @@ def capture_snapshot(args: argparse.Namespace, stem: Path) -> str:
     return snap_path.name
 
 
+def nudge_editor_frame(args: argparse.Namespace) -> None:
+    invoke(args, "UnityEditor.EditorApplication, UnityEditor.CoreModule", "QueuePlayerLoopUpdate", "call")
+    invoke(args, "UnityEditorInternal.InternalEditorUtility, UnityEditor", "RepaintAllViews", "call")
+
+
 def shoot(args: argparse.Namespace, stem: Path) -> dict[str, Any]:
     png = Path(str(stem) + ".png")
     if png.exists():
@@ -139,7 +144,9 @@ def shoot(args: argparse.Namespace, stem: Path) -> dict[str, Any]:
     requested = _dt.datetime.now().astimezone().isoformat(timespec="milliseconds")
     invoke(args, "UnityEngine.ScreenCapture, UnityEngine.ScreenCaptureModule", "CaptureScreenshot", "call",
            png.resolve().as_posix())
+    nudge_editor_frame(args)
     deadline = time.time() + args.shot_timeout
+    next_nudge = time.time() + 1.0
     last_size = -1
     while time.time() < deadline:
         if png.exists():
@@ -147,6 +154,9 @@ def shoot(args: argparse.Namespace, stem: Path) -> dict[str, Any]:
             if size > 0 and size == last_size:
                 break
             last_size = size
+        elif time.time() >= next_nudge:
+            nudge_editor_frame(args)
+            next_nudge = time.time() + 1.0
         time.sleep(0.25)
     after = frame_count(args)
     snapshot_name = capture_snapshot(args, stem) if args.snapshot else None

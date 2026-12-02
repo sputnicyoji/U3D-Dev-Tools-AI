@@ -45,10 +45,7 @@ namespace Yoji.U3DAILinker.Settings
 
         private static void OnGui(string searchContext)
         {
-            if (_project == null)
-                _project = U3DAILinkerSettingsStore.LoadOrCreateProjectSettings();
-            if (_user == null)
-                _user = U3DAILinkerSettingsStore.LoadOrCreateUserSettings();
+            EnsureSettingsLoaded();
 
             using (var scope = new EditorGUILayout.ScrollViewScope(_pageScroll))
             {
@@ -418,6 +415,7 @@ namespace Yoji.U3DAILinker.Settings
 
         private static void RequestRestore(LinkerChannel target)
         {
+            EnsureSettingsLoaded();
             if (!TryLoadRegistryForChannel(target, out var targetRegistry, out var error))
             {
                 Debug.LogError("[U3DAILinker] " + error);
@@ -437,6 +435,7 @@ namespace Yoji.U3DAILinker.Settings
 
         private static void RequestRefreshRegistry()
         {
+            EnsureSettingsLoaded();
             if (TryLoadBundledRegistry(RegistryChannelForCurrentProject(), out var registry, out var error))
             {
                 _registry = registry;
@@ -467,6 +466,7 @@ namespace Yoji.U3DAILinker.Settings
 
         private static void RequestInstallSelected()
         {
+            EnsureSettingsLoaded();
             if (!EnsureRegistryLoaded())
                 return;
             var result = NewActionService().InstallOrUpdateSelected(
@@ -479,6 +479,7 @@ namespace Yoji.U3DAILinker.Settings
 
         private static void RequestInstallAll()
         {
+            EnsureSettingsLoaded();
             if (!EnsureRegistryLoaded())
                 return;
             var result = NewActionService().InstallOrUpdateAll(
@@ -491,8 +492,14 @@ namespace Yoji.U3DAILinker.Settings
 
         private static void RequestSyncAgents()
         {
+            SyncAgentsForProject(ProjectRoot);
+        }
+
+        internal static bool SyncAgentsForProject(string projectRoot)
+        {
+            EnsureSettingsLoaded();
             if (!EnsureRegistryLoaded())
-                return;
+                return false;
 
             try
             {
@@ -502,23 +509,25 @@ namespace Yoji.U3DAILinker.Settings
                     _project.EnabledToolIds,
                     new UnityResolvedPackagePathProvider());
                 var result = new AgentSyncOrchestrator(JunctionManagerFactory.CreateDefault()).Sync(
-                    ProjectRoot,
+                    projectRoot,
                     targets,
                     NewOperationId());
                 if (!result.Success)
                 {
                     _operationState = OperationState.Failed;
                     Debug.LogError("[U3DAILinker] Sync Agent Skills failed: " + result.Error);
-                    return;
+                    return false;
                 }
 
                 _operationState = OperationState.Idle;
                 Debug.Log("[U3DAILinker] Sync Agent Skills succeeded: " + targets.Count + " tools.");
+                return true;
             }
             catch (System.Exception e)
             {
                 _operationState = OperationState.Failed;
                 Debug.LogError("[U3DAILinker] Sync Agent Skills failed: " + e.Message);
+                return false;
             }
             finally
             {
@@ -556,6 +565,7 @@ namespace Yoji.U3DAILinker.Settings
 
         private static void RequestCopyDiagnostics()
         {
+            EnsureSettingsLoaded();
             var report = BuildDiagnosticReport(
                 _project,
                 _user,
@@ -572,8 +582,17 @@ namespace Yoji.U3DAILinker.Settings
             Debug.Log("[U3DAILinker] Diagnostic report copied to clipboard.");
         }
 
+        internal static void EnsureSettingsLoaded()
+        {
+            if (_project == null)
+                _project = U3DAILinkerSettingsStore.LoadOrCreateProjectSettings();
+            if (_user == null)
+                _user = U3DAILinkerSettingsStore.LoadOrCreateUserSettings();
+        }
+
         private static bool EnsureRegistryLoaded()
         {
+            EnsureSettingsLoaded();
             if (_registry != null)
                 return true;
             RequestRefreshRegistry();
@@ -591,6 +610,7 @@ namespace Yoji.U3DAILinker.Settings
 
         private static void ApplyRestoredChannel(LinkerChannel target, LinkerRegistry targetRegistry)
         {
+            EnsureSettingsLoaded();
             _project.Channel = target;
             _registry = targetRegistry;
             _registry.Channel = target;

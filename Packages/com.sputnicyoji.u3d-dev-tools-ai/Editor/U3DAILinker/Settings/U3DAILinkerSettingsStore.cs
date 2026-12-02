@@ -1,6 +1,7 @@
 using System.IO;
 using UnityEditor;
 using UnityEngine;
+using Yoji.U3DAILinker.Registry;
 
 namespace Yoji.U3DAILinker.Settings
 {
@@ -15,9 +16,28 @@ namespace Yoji.U3DAILinker.Settings
         public const string UserSettingsAssetPath = "UserSettings/U3DAILinkerUserSettings.asset";
 
         public static U3DAILinkerSettings LoadOrCreateProjectSettings()
+            => LoadOrCreateProjectSettings(ProjectSettingsAssetPath);
+
+        internal static U3DAILinkerSettings LoadOrCreateProjectSettings(string assetPath)
         {
-            var loaded = LoadFromFile<U3DAILinkerSettings>(ProjectSettingsAssetPath);
-            return loaded != null ? loaded : ScriptableObject.CreateInstance<U3DAILinkerSettings>();
+            var loaded = LoadFromFile<U3DAILinkerSettings>(assetPath);
+            if (loaded != null)
+                return loaded;
+
+            var created = ScriptableObject.CreateInstance<U3DAILinkerSettings>();
+            if (U3DAILinkerSettingsProvider.TryLoadBundledRegistryForCurrentProject(LinkerChannel.Stable, out var registry, out _)
+                && registry != null)
+            {
+                foreach (var entry in registry.Entries)
+                {
+                    if (entry.Kind == ToolKind.Tool && entry.DefaultEnabled
+                        && !created.EnabledToolIds.Contains(entry.Id))
+                    {
+                        created.EnabledToolIds.Add(entry.Id);
+                    }
+                }
+            }
+            return created;
         }
 
         public static U3DAILinkerUserSettings LoadOrCreateUserSettings()

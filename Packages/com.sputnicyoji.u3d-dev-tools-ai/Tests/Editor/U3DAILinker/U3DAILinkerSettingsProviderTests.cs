@@ -236,6 +236,56 @@ namespace Yoji.U3DAILinker.Tests
             StringAssert.Contains("Agent Skills: unavailable:", report);
         }
 
+        [Test]
+        public void SyncAgentsForProject_LazyLoadsNullProjectAndUserSettingsWithoutOpeningWindow()
+        {
+            var providerType = typeof(U3DAILinkerSettingsProvider);
+            var projectField = providerType.GetField("_project", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            var userField = providerType.GetField("_user", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            var registryField = providerType.GetField("_registry", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Assert.IsNotNull(projectField);
+            Assert.IsNotNull(userField);
+            Assert.IsNotNull(registryField);
+
+            var origProject = projectField.GetValue(null);
+            var origUser = userField.GetValue(null);
+            var origRegistry = registryField.GetValue(null);
+            var tempProject = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                "yoji-linker-sync-" + System.IO.Path.GetRandomFileName());
+            try
+            {
+                System.IO.Directory.CreateDirectory(tempProject);
+                projectField.SetValue(null, null);
+                userField.SetValue(null, null);
+                registryField.SetValue(null, null);
+
+                Assert.IsTrue(U3DAILinkerSettingsProvider.SyncAgentsForProject(tempProject));
+                Assert.IsNotNull(projectField.GetValue(null));
+                Assert.IsNotNull(userField.GetValue(null));
+                Assert.IsNotNull(registryField.GetValue(null));
+                Assert.IsTrue(System.IO.File.Exists(
+                    System.IO.Path.Combine(tempProject, ".u3d-ai-linker", "skills", "unity-ui-observe", "SKILL.md")));
+            }
+            finally
+            {
+                projectField.SetValue(null, origProject);
+                userField.SetValue(null, origUser);
+                registryField.SetValue(null, origRegistry);
+                var junctions = JunctionManagerFactory.CreateDefault();
+                foreach (var root in new[] { ".claude", ".agents" })
+                {
+                    var skillsDir = System.IO.Path.Combine(tempProject, root, "skills");
+                    if (!System.IO.Directory.Exists(skillsDir))
+                        continue;
+                    foreach (var dir in System.IO.Directory.GetDirectories(skillsDir))
+                        junctions.Delete(dir);
+                }
+                if (System.IO.Directory.Exists(tempProject))
+                    System.IO.Directory.Delete(tempProject, true);
+            }
+        }
+
         private static RegistryEntryView Entry(string id, string packageName)
         {
             return new RegistryEntryView

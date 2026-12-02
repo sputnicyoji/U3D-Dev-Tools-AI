@@ -21,8 +21,11 @@ FAKE_DEBUG = r'''
 import json, os, pathlib, sys
 args = sys.argv[1:]
 counter = pathlib.Path(__file__).with_name("frame.txt")
+invocations = pathlib.Path(__file__).with_name("invocations.log")
 fail_mode = os.environ.get("FAKE_DEBUG_FAIL", "")
 member = args[args.index("--member") + 1] if "--member" in args else ""
+with invocations.open("a", encoding="utf-8") as fh:
+    fh.write(member + "\n")
 if member == "frameCount" and fail_mode == "ok_false":
     print(json.dumps({"ok": False, "error": {"type": "InvalidOperationException", "message": "boom"}}))
     sys.exit(0)
@@ -82,6 +85,9 @@ def test_next_number_continues_after_the_highest_existing_prefix() -> None:
         sidecar = json.loads((tmp / "out" / "008-after-drag.frame.json").read_text())
         assert sidecar["frameBefore"] == 100 and sidecar["frameAfter"] == 103, sidecar
         assert sidecar["png"] == "008-after-drag.png"
+        log = (tmp / "invocations.log").read_text(encoding="utf-8").splitlines()
+        cap_idx = log.index("CaptureScreenshot")
+        assert log[cap_idx + 1:cap_idx + 3] == ["QueuePlayerLoopUpdate", "RepaintAllViews"], log
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -186,7 +192,7 @@ def test_powershell_wrapper_preserves_whitespace_in_arguments() -> None:
                 "-Snapshot",
                 "-UiClient", str(tmp / "ui.py"),
                 "-DebugClient", str(tmp / "debug.py"),
-                "--id", "Canvas/Card With Spaces/Btn", "--to-id", "Canvas/Target Slot 1",
+                "--", "--id", "Canvas/Card With Spaces/Btn", "--to-id", "Canvas/Target Slot 1",
             ],
             capture_output=True, text=True,
         )
@@ -201,6 +207,25 @@ def test_powershell_wrapper_preserves_whitespace_in_arguments() -> None:
         ], act
         assert (tmp / "out" / "001-pwsh-ui.snapshot.json").is_file()
 
+        res_world = subprocess.run(
+            [
+                pwsh, "-NoProfile", "-File", str(ACT_PS1),
+                "-Dir", str(tmp / "out"),
+                "-Label", "pwsh neg",
+                "-Project", str(tmp),
+                "-Settle", "0",
+                "-UiClient", str(tmp / "ui.py"),
+                "-DebugClient", str(tmp / "debug.py"),
+                "--at", "500", "500", "--action", "drag", "--by", "-120", "-40",
+            ],
+            capture_output=True, text=True,
+        )
+        assert res_world.returncode == 0, res_world.stdout + res_world.stderr
+        act_world = json.loads((tmp / "out" / "002-pwsh-neg.json").read_text())
+        assert act_world["result"]["argv"][-9:] == [
+            "world", "--at", "500", "500", "--action", "drag", "--by", "-120", "-40",
+        ], act_world
+
         res_arr = subprocess.run(
             [
                 pwsh, "-NoProfile", "-Command",
@@ -211,7 +236,7 @@ def test_powershell_wrapper_preserves_whitespace_in_arguments() -> None:
             capture_output=True, text=True,
         )
         assert res_arr.returncode == 0, res_arr.stdout + res_arr.stderr
-        act_arr = json.loads((tmp / "out" / "002-pwsh-array.json").read_text())
+        act_arr = json.loads((tmp / "out" / "003-pwsh-array.json").read_text())
         assert act_arr["result"]["argv"][-5:] == [
             "act",
             "--id",

@@ -21,9 +21,12 @@ namespace Yoji.EditorDebug.Tests
         private int m_PreviousSize;
         private int m_CustomSize;
 
+        private const string k_DeferTestKey = "__u3d_http_defer_test";
+
         [TearDown]
         public void TearDown()
         {
+            PlayerPrefs.DeleteKey(k_DeferTestKey);
             if (m_Root != null) Object.DestroyImmediate(m_Root);
             if (m_EventRoot != null) Object.DestroyImmediate(m_EventRoot);
             if (m_View == null) return;
@@ -261,6 +264,33 @@ namespace Yoji.EditorDebug.Tests
             Assert.That((bool)timeoutReply["result"]["satisfied"], Is.False, timeoutReply.ToString());
             Assert.That((string)timeoutReply["result"]["reason"], Is.EqualTo("timeout"));
             Assert.That((string)timeoutReply["result"]["last"]["id"], Is.EqualTo("WaitRoot/ClaimBtn"));
+        }
+
+        [UnityTest]
+        public IEnumerator Invoke_DeferExecutesOnEditorUpdateOverHttp()
+        {
+            PlayerPrefs.DeleteKey(k_DeferTestKey);
+            var port = (int)System.Type.GetType("Yoji.EditorDebug.EditorDebugMCP, Yoji.EditorDebug.Editor").GetField("s_Port", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+            var req = new JObject
+            {
+                ["type"] = "UnityEngine.PlayerPrefs, UnityEngine.CoreModule",
+                ["member"] = "SetString",
+                ["kind"] = "call",
+                ["args"] = new JArray(k_DeferTestKey, "ran"),
+                ["defer"] = true,
+            };
+
+            var task = Task.Run(() => PostJson(port, "/invoke", req));
+            while (!task.IsCompleted) yield return null;
+            var reply = task.GetAwaiter().GetResult();
+            Assert.That((bool)reply["ok"], Is.True, reply.ToString());
+            Assert.That((bool)reply["deferred"], Is.True, reply.ToString());
+
+            var deadline = UnityEditor.EditorApplication.timeSinceStartup + 5;
+            while (PlayerPrefs.GetString(k_DeferTestKey, "") != "ran" && UnityEditor.EditorApplication.timeSinceStartup < deadline)
+                yield return null;
+
+            Assert.That(PlayerPrefs.GetString(k_DeferTestKey, ""), Is.EqualTo("ran"));
         }
 
         private static IEnumerator FlipAfterFrames(GameObject cover, Text label, int frames, string nextText)

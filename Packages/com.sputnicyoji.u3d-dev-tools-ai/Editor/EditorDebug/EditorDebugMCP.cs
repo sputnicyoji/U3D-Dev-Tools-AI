@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Threading;
@@ -34,6 +35,7 @@ namespace Yoji.EditorDebug
         private static string s_UnityVersion;
         private static string s_ProjectName;
         private static EditorServiceEndpoint s_Endpoint;
+        private static readonly ConcurrentQueue<JObject> s_DeferredQueue = new ConcurrentQueue<JObject>();
         private static double s_NextHeartbeatAt;
         private static double s_NextHeartbeatErrorLogAt;
 
@@ -64,6 +66,8 @@ namespace Yoji.EditorDebug
 
                 s_NextHeartbeatAt = EditorApplication.timeSinceStartup + 10.0;
                 s_NextHeartbeatErrorLogAt = 0.0;
+                EditorApplication.update -= PumpDeferred;
+                EditorApplication.update += PumpDeferred;
                 EditorApplication.update += Heartbeat;
                 Debug.Log("[EditorDebugMCP] 服务已启动，监听 http://127.0.0.1:" + s_Port + "/");
             }
@@ -90,7 +94,9 @@ namespace Yoji.EditorDebug
 
         private static void Stop()
         {
+            EditorApplication.update -= PumpDeferred;
             EditorApplication.update -= Heartbeat;
+            while (s_DeferredQueue.TryDequeue(out _)) { }
 
             if (s_Endpoint != null)
             {
@@ -135,6 +141,7 @@ namespace Yoji.EditorDebug
         private static void Handle(HttpListenerContext ctx)
         {
             JObject envelope;
+            Action afterResponse = null;
             try
             {
                 // 浏览器跨站请求必带 Origin；本服务只给本机 CLI/agent 用，带 Origin 一律拒（防网页 CSRF 打 loopback）。
@@ -149,24 +156,26 @@ namespace Yoji.EditorDebug
                 // 只给只读的 /ui/snapshot 与 /ui/hit 开 GET 查询参数：跨站 <img> GET 不带 Origin，对 /invoke、/ui/act 开放就能触发调用或点击
                 if (path == "/ui/snapshot" || path == "/ui/hit")
                     MergeQuery(ctx.Request.QueryString, req);
-                envelope = Route(path, ctx.Request.HttpMethod, req);
+                envelope = Route(path, ctx.Request.HttpMethod, req, out afterResponse);
             }
             catch (Exception e)
             {
                 envelope = ErrorEnvelope(e);
             }
             WriteResponse(ctx, envelope);
+            afterResponse?.Invoke();
         }
 
-        private static JObject Route(string path, string method, JObject req)
+        private static JObject Route(string path, string method, JObject req, out Action afterResponse)
         {
+            afterResponse = null;
             switch (path)
             {
                 case "/ping":
                     return new JObject { ["ok"] = true, ["elapsedMs"] = 0, ["result"] = Ping() };
                 case "/invoke":
                     if (req.Value<bool?>("defer") == true)
-                        return RunDeferred(req);
+                        return RunDeferred(req, out afterResponse);
                     return RunOnMain(() => ReflectionInvoker.Execute(req));
                 case "/describe":
                     return RunOnMain(() => DescribeHandler.Describe(req.Value<string>("type")));
@@ -305,22 +314,17 @@ namespace Yoji.EditorDebug
             }
             return RunOnMain(() => session.Result);
         }
-        /// defer=true：主线程跳内只把执行排进 delayCall（下一 editor tick），响应先写回、动作后执行。
+        /// defer=true：先过一次 MainThreadDispatcher 测耗时，并在 HTTP 响应写回且关流之后，
+        /// 再把执行请求入队到 EditorApplication.update 泵（不依赖窗口聚焦才触发的 delayCall）。
         /// 用于会触发 domain reload / play transition 的调用（EnterPlaymode / ExitPlaymode / 刷新导入等），
         /// 避免"响应写回"与 reload 撕裂互等。结果不回传；失败 LogError 落 Console，客户端用 /console 或 /ping 追认。
-        private static JObject RunDeferred(JObject req)
+        internal static JObject RunDeferred(JObject req, out Action afterResponse)
         {
+            afterResponse = null;
             try
             {
-                MainThreadDispatcher.Run(() =>
-                {
-                    EditorApplication.delayCall += () =>
-                    {
-                        try { ReflectionInvoker.Execute(req); }
-                        catch (Exception e) { Debug.LogError("[EditorDebugMCP] deferred invoke failed: " + e.Message); }
-                    };
-                    return null;
-                }, out var elapsed);
+                MainThreadDispatcher.Run(() => null, out var elapsed);
+                afterResponse = () => s_DeferredQueue.Enqueue(req);
                 return new JObject
                 {
                     ["ok"] = true,
@@ -332,6 +336,15 @@ namespace Yoji.EditorDebug
             catch (Exception e)
             {
                 return ErrorEnvelope(e);
+            }
+        }
+
+        internal static void PumpDeferred()
+        {
+            while (s_DeferredQueue.TryDequeue(out var req))
+            {
+                try { ReflectionInvoker.Execute(req); }
+                catch (Exception e) { Debug.LogError("[EditorDebugMCP] deferred invoke failed: " + e.Message); }
             }
         }
 
