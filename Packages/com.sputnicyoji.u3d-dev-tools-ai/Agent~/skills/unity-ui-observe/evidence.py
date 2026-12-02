@@ -13,6 +13,7 @@ Screenshots go through the EditorDebug service (unity-editor-debug-mcp client.py
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as _dt
 import json
 import re
@@ -73,10 +74,14 @@ def client_base(client: Path, args: argparse.Namespace) -> list[str]:
     return base + ["--timeout", str(args.timeout)]
 
 
-def invoke(args: argparse.Namespace, type_name: str, member: str, kind: str, *call_args: str) -> Any:
+def invoke(args: argparse.Namespace, type_name: str, member: str, kind: str, *call_args: str,
+           arg_types: tuple[str, ...] | None = None) -> Any:
     cmd = client_base(Path(args.debug_client), args) + ["invoke", "--type", type_name, "--member", member, "--kind", kind]
     if call_args:
-        cmd += ["--args", *call_args, "--arg-types", *(["System.String"] * len(call_args))]
+        cmd += ["--args", *call_args]
+        types = ("System.String",) * len(call_args) if arg_types is None else arg_types
+        if types:
+            cmd += ["--arg-types", *types]
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     reply: dict[str, Any] | None = None
     if proc.stdout.strip():
@@ -132,6 +137,26 @@ def capture_snapshot(args: argparse.Namespace, stem: Path) -> str:
 def nudge_editor_frame(args: argparse.Namespace) -> None:
     invoke(args, "UnityEditor.EditorApplication, UnityEditor.CoreModule", "QueuePlayerLoopUpdate", "call")
     invoke(args, "UnityEditorInternal.InternalEditorUtility, UnityEditor", "RepaintAllViews", "call")
+
+
+@contextlib.contextmanager
+def background_play_scope(args: argparse.Namespace):
+    """While Unity is unfocused with runInBackground=False, enable it briefly during settle + capture."""
+    changed = False
+    playing = invoke(args, "UnityEditor.EditorApplication, UnityEditor.CoreModule", "isPlaying", "get")
+    if playing is True:
+        current = invoke(args, "UnityEngine.Application, UnityEngine.CoreModule", "runInBackground", "get")
+        if current is False:
+            invoke(args, "UnityEngine.Application, UnityEngine.CoreModule", "runInBackground", "set", "true", arg_types=())
+            changed = True
+    try:
+        yield
+    finally:
+        if changed:
+            try:
+                invoke(args, "UnityEngine.Application, UnityEngine.CoreModule", "runInBackground", "set", "false", arg_types=())
+            except InvokeError:
+                pass
 
 
 def shoot(args: argparse.Namespace, stem: Path) -> dict[str, Any]:
@@ -202,7 +227,8 @@ def resolve_act_target(mode: str, raw_args: list[str]) -> tuple[str, list[str]]:
 
 
 def cmd_shot(args: argparse.Namespace, stem: Path) -> int:
-    sidecar = shoot(args, stem)
+    with background_play_scope(args):
+        sidecar = shoot(args, stem)
     out: dict[str, Any] = {"png": sidecar["png"], "frame": sidecar, "dir": str(stem.parent)}
     if "snapshot" in sidecar:
         out["snapshot"] = sidecar["snapshot"]
@@ -216,8 +242,9 @@ def cmd_act(args: argparse.Namespace, stem: Path) -> int:
                           capture_output=True, text=True, encoding="utf-8")
     out = proc.stdout + (proc.stderr if proc.stderr.strip() else "")
     Path(str(stem) + ".json").write_text(out, encoding="utf-8")
-    time.sleep(args.settle)
-    sidecar = shoot(args, stem)
+    with background_play_scope(args):
+        time.sleep(args.settle)
+        sidecar = shoot(args, stem)
     sys.stdout.write(out)
     summary: dict[str, Any] = {"evidence": stem.name, "png": sidecar["png"], "frame": sidecar}
     if "snapshot" in sidecar:

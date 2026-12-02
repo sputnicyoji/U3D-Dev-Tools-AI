@@ -49,10 +49,20 @@ namespace Yoji.EditorDebug.Ui
             public int LastFrameEvaluated = -1;
             public JToken LastObservation = JValue.CreateNull();
             public int LastFrame;
+            public bool HoldsBackground;
             public readonly TaskCompletionSource<JObject> Completion = new TaskCompletionSource<JObject>();
         }
 
         private static readonly List<WaitSession> s_Pending = new List<WaitSession>();
+
+        private static void ReleaseBackground(WaitSession session)
+        {
+            if (session != null && session.HoldsBackground)
+            {
+                session.HoldsBackground = false;
+                UiBackgroundScope.Release();
+            }
+        }
 
         internal static WaitSpec ParseSpec(JObject req)
         {
@@ -138,6 +148,7 @@ namespace Yoji.EditorDebug.Ui
                     throw new InvalidOperationException("ui/wait requires an active, unpaused PlayMode session");
 
                 Install();
+                session.HoldsBackground = UiBackgroundScope.Acquire();
                 s_Pending.Add(session);
                 EditorApplication.QueuePlayerLoopUpdate();
                 return null;
@@ -148,6 +159,7 @@ namespace Yoji.EditorDebug.Ui
                 MainThreadDispatcher.Run(() =>
                 {
                     s_Pending.Remove(session);
+                    ReleaseBackground(session);
                     TryCompleteTimeout(session, Time.frameCount);
                     return null;
                 }, out _);
@@ -185,6 +197,7 @@ namespace Yoji.EditorDebug.Ui
                 if (session.Timer.ElapsedMilliseconds >= session.Spec.TimeoutMs)
                 {
                     s_Pending.RemoveAt(i);
+                    ReleaseBackground(session);
                     TryCompleteTimeout(session, frame);
                 }
             }
@@ -216,6 +229,7 @@ namespace Yoji.EditorDebug.Ui
                 catch (Exception ex)
                 {
                     s_Pending.RemoveAt(i);
+                    ReleaseBackground(session);
                     session.Completion.TrySetException(ex);
                     continue;
                 }
@@ -223,6 +237,7 @@ namespace Yoji.EditorDebug.Ui
                 if (satisfied)
                 {
                     s_Pending.RemoveAt(i);
+                    ReleaseBackground(session);
                     string key = IsGuideKind(session.Spec.Kind) ? "guide" : "node";
                     session.Completion.TrySetResult(new JObject
                     {
@@ -236,6 +251,7 @@ namespace Yoji.EditorDebug.Ui
                 else if (session.Timer.ElapsedMilliseconds >= session.Spec.TimeoutMs)
                 {
                     s_Pending.RemoveAt(i);
+                    ReleaseBackground(session);
                     TryCompleteTimeout(session, frame);
                 }
             }
@@ -332,7 +348,10 @@ namespace Yoji.EditorDebug.Ui
         private static void CancelAll()
         {
             for (int i = 0; i < s_Pending.Count; i++)
+            {
+                ReleaseBackground(s_Pending[i]);
                 s_Pending[i].Completion.TrySetCanceled();
+            }
             s_Pending.Clear();
         }
 

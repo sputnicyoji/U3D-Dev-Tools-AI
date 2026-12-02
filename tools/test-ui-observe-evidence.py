@@ -23,9 +23,12 @@ args = sys.argv[1:]
 counter = pathlib.Path(__file__).with_name("frame.txt")
 invocations = pathlib.Path(__file__).with_name("invocations.log")
 fail_mode = os.environ.get("FAKE_DEBUG_FAIL", "")
+unfocused = os.environ.get("FAKE_PLAYING_UNFOCUSED", "") == "1"
 member = args[args.index("--member") + 1] if "--member" in args else ""
+kind = args[args.index("--kind") + 1] if "--kind" in args else ""
+raw_args = args[args.index("--args") + 1:] if "--args" in args else []
 with invocations.open("a", encoding="utf-8") as fh:
-    fh.write(member + "\n")
+    fh.write(f"{member}:{kind}:{','.join(raw_args)}\n" if member == "runInBackground" else member + "\n")
 if member == "frameCount" and fail_mode == "ok_false":
     print(json.dumps({"ok": False, "error": {"type": "InvalidOperationException", "message": "boom"}}))
     sys.exit(0)
@@ -36,6 +39,10 @@ if member == "frameCount":
     n = int(counter.read_text()) if counter.exists() else 100
     counter.write_text(str(n + 3))
     print(json.dumps({"ok": True, "data": {"result": n}}))
+elif member == "isPlaying":
+    print(json.dumps({"ok": True, "data": {"result": unfocused}}))
+elif member == "runInBackground" and kind == "get":
+    print(json.dumps({"ok": True, "data": {"result": False if unfocused else True}}))
 elif member == "CaptureScreenshot":
     path = pathlib.Path(args[args.index("--args") + 1])
     path.write_bytes(b"\x89PNG fake")
@@ -324,6 +331,20 @@ def test_ui_observe_client_new_commands_and_exit_codes() -> None:
         thread.join(timeout=2)
 
 
+def test_shot_temporarily_enables_and_restores_run_in_background_when_playing() -> None:
+    tmp = sandbox()
+    try:
+        res = run(tmp, "shot", "--label", "unfocused", env={"FAKE_PLAYING_UNFOCUSED": "1"})
+        assert res.returncode == 0, res.stdout + res.stderr
+        log = (tmp / "invocations.log").read_text(encoding="utf-8").splitlines()
+        enable_idx = log.index("runInBackground:set:true")
+        cap_idx = log.index("CaptureScreenshot")
+        restore_idx = log.index("runInBackground:set:false")
+        assert enable_idx < cap_idx < restore_idx, log
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     for test in [
         test_next_number_continues_after_the_highest_existing_prefix,
@@ -333,6 +354,7 @@ if __name__ == "__main__":
         test_invoke_failure_raises_nonzero_instead_of_null_frames,
         test_powershell_wrapper_preserves_whitespace_in_arguments,
         test_ui_observe_client_new_commands_and_exit_codes,
+        test_shot_temporarily_enables_and_restores_run_in_background_when_playing,
     ]:
         test()
         print("OK", test.__name__)

@@ -476,6 +476,7 @@ namespace Yoji.EditorDebug.Ui
             private GameObject m_ReportedHit;
             private bool m_Finished;
             private bool m_Live;
+            private bool m_HoldsBackground;
 
             public int FrameCount => m_Frames.Count;
 
@@ -511,6 +512,7 @@ namespace Yoji.EditorDebug.Ui
                     if (live && !m_Finished)
                     {
                         InstallDriver();
+                        m_HoldsBackground = UiBackgroundScope.Acquire();
                         QueueLiveFrameIfNeeded(true);
                     }
                 }
@@ -606,6 +608,11 @@ namespace Yoji.EditorDebug.Ui
                 if (m_Finished)
                     return;
                 m_Finished = true;
+                if (m_HoldsBackground)
+                {
+                    m_HoldsBackground = false;
+                    UiBackgroundScope.Release();
+                }
                 if (ReferenceEquals(s_Active, this))
                     s_Active = null;
                 try { if (m_Live) RemoveDriver(); }

@@ -85,5 +85,60 @@ namespace Yoji.EditorDebug.Tests
             LogAssert.Expect(LogType.Error, new Regex(@"^\[EditorDebugMCP\] deferred invoke failed:"));
             EditorDebugMCP.PumpDeferred();
         }
+
+        [Test]
+        public void UiBackgroundScope_RefcountsUnfocusedPlayModeAndRestoresOriginalValue()
+        {
+            var origPlaying = Ui.UiBackgroundScope.IsPlayingAndUnpaused;
+            var origFocused = Ui.UiBackgroundScope.IsEditorFocused;
+            var origGet = Ui.UiBackgroundScope.GetRunInBackground;
+            var origSet = Ui.UiBackgroundScope.SetRunInBackground;
+            var origNudge = Ui.UiBackgroundScope.NudgePlayerLoop;
+
+            bool focused = true;
+            bool bg = false;
+            int nudgeCount = 0;
+            try
+            {
+                Ui.UiBackgroundScope.IsPlayingAndUnpaused = () => true;
+                Ui.UiBackgroundScope.IsEditorFocused = () => focused;
+                Ui.UiBackgroundScope.GetRunInBackground = () => bg;
+                Ui.UiBackgroundScope.SetRunInBackground = v => bg = v;
+                Ui.UiBackgroundScope.NudgePlayerLoop = () => nudgeCount++;
+
+                Assert.IsFalse(Ui.UiBackgroundScope.Acquire(), "focused Editor does not need runInBackground override");
+                Assert.IsFalse(bg);
+                Assert.AreEqual(0, nudgeCount);
+
+                focused = false;
+                Assert.IsTrue(Ui.UiBackgroundScope.Acquire());
+                Assert.IsTrue(bg);
+                Assert.AreEqual(1, nudgeCount);
+
+                Assert.IsTrue(Ui.UiBackgroundScope.Acquire(), "nested acquire shares override via refcount");
+                Assert.IsTrue(bg);
+                Assert.AreEqual(2, nudgeCount);
+
+                Ui.UiBackgroundScope.Release();
+                Assert.IsTrue(bg, "must stay enabled until outermost scope releases");
+
+                Ui.UiBackgroundScope.Release();
+                Assert.IsFalse(bg, "must restore false when refcount drops to 0");
+
+                Assert.IsTrue(Ui.UiBackgroundScope.Acquire());
+                Assert.IsTrue(Ui.UiBackgroundScope.Acquire());
+                Ui.UiBackgroundScope.ReleaseAll();
+                Assert.IsFalse(bg);
+            }
+            finally
+            {
+                Ui.UiBackgroundScope.ReleaseAll();
+                Ui.UiBackgroundScope.IsPlayingAndUnpaused = origPlaying;
+                Ui.UiBackgroundScope.IsEditorFocused = origFocused;
+                Ui.UiBackgroundScope.GetRunInBackground = origGet;
+                Ui.UiBackgroundScope.SetRunInBackground = origSet;
+                Ui.UiBackgroundScope.NudgePlayerLoop = origNudge;
+            }
+        }
     }
 }

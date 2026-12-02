@@ -17,10 +17,20 @@ namespace Yoji.EditorDebug.Ui
             public Func<object> Work;
             public int RemainingFrames;
             public int LastFrameSeen;
+            public bool HoldsBackground;
             public readonly TaskCompletionSource<object> Completion = new TaskCompletionSource<object>();
         }
 
         private static readonly List<Request> s_Pending = new List<Request>();
+
+        private static void ReleaseBackground(Request request)
+        {
+            if (request != null && request.HoldsBackground)
+            {
+                request.HoldsBackground = false;
+                UiBackgroundScope.Release();
+            }
+        }
 
         public static object Run(Func<object> work, out long elapsedMs)
             => Run(work, out elapsedMs, 1);
@@ -39,6 +49,7 @@ namespace Yoji.EditorDebug.Ui
                 {
                     Install();
                     request.LastFrameSeen = Time.frameCount;
+                    request.HoldsBackground = UiBackgroundScope.Acquire();
                     s_Pending.Add(request);
                     EditorApplication.QueuePlayerLoopUpdate();
                 }
@@ -46,6 +57,16 @@ namespace Yoji.EditorDebug.Ui
             }, out _);
             if (!request.Completion.Task.Wait(TimeSpan.FromSeconds(10)))
             {
+                try
+                {
+                    MainThreadDispatcher.Run(() =>
+                    {
+                        s_Pending.Remove(request);
+                        ReleaseBackground(request);
+                        return null;
+                    }, out _);
+                }
+                catch { }
                 request.Completion.TrySetCanceled();
                 throw new TimeoutException("PlayMode did not produce a UI observation frame within 10 seconds");
             }
@@ -81,6 +102,7 @@ namespace Yoji.EditorDebug.Ui
                 if (request.RemainingFrames <= 0)
                 {
                     s_Pending.RemoveAt(i);
+                    ReleaseBackground(request);
                     Complete(request);
                 }
             }
@@ -103,7 +125,10 @@ namespace Yoji.EditorDebug.Ui
         private static void Cancel()
         {
             for (int i = 0; i < s_Pending.Count; i++)
+            {
+                ReleaseBackground(s_Pending[i]);
                 s_Pending[i].Completion.TrySetCanceled();
+            }
             s_Pending.Clear();
         }
     }
