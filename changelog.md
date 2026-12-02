@@ -5,6 +5,24 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 
 ## Unreleased
 
+## [0.2.24] - 2026-12-02
+
+### Added
+- `unity-ui-observe`: Play-mode `POST /ui/wait` (`client.py wait`) for deterministic frame-settled predicates (`clickable`, `visible`, `gone`, `textContains`, `textEquals`, `guide`).
+- `unity-ui-observe`: `GET|POST /ui/viewport` (`client.py viewport --size W H` / `--reset`) to query, switch, and restore a single reusable `u3d-ai-viewport` `GameView` resolution preset with 2-frame Play-mode layout settle.
+- `unity-ui-observe`: `/ui/act` `--to-id` / `--to-iid` semantic destination drag with pre-press destination validation (`to_not_found`, `to_ambiguous`, `to_not_ui`, `to_offscreen`, `to_covered` with `toCoveredBy`) and `dropHandler` readback.
+- `unity-ui-observe`: sparse `/ui/snapshot` layout and state facts (`meta.safeArea`, per-layer `scaler`, masked `clipped` / `visibleRect`, `TMP_Text` and `UI.Text` `textOverflow`, control `value`, and opt-in `?detail=visual` / `--detail visual` for `sprite` and `fontSize`).
+- `unity-ui-observe`: `evidence.py act` uGUI `--id` / `--to-id` support (`--mode auto|ui|world`), `--snapshot` sidecar pairing (`.snapshot.json`), and optional `--project`.
+- `u3d-ai-linker` & skills: POSIX symlink support (`PosixSymlinkManager` via `JunctionManagerFactory`) on macOS/Linux, `install.sh` plus dual-root (`~/.agents/skills` and `~/.claude/skills`) `install.ps1` across all four skills, and `tools/run-playmode.ps1`.
+
+### Changed
+- agent `port_resolver.py`: cross-OS global registry discovery (`LOCALAPPDATA`, `XDG_DATA_HOME`, `~/.local/share`, `~/Library/Application Support`), unique direct-child Unity project inference (`AMBIGUOUS_PROJECT_ROOT` when multiple), and structured `AMBIGUOUS_ENDPOINT` errors when multiple live Editors match without scoping.
+- `Runtime/LuaDeviceDebugServer`: exclude `WebGL` from `Yoji.LuaDeviceDebug.Server.asmdef` while keeping `[AlwaysLinkAssembly]` discoverable in EditMode.
+
+### Fixed
+- `unity-ui-observe`: dispatch live uGUI `/ui/act` through the Play-mode `gameFrame` so raycast coordinates match `/ui/snapshot`, guard paused Play mode before mutating `GameView` viewport presets, and inspect all active `ICanvasRaycastFilter` components via `GetInterfaceMap` during guide-mask probing while ignoring un-overridden `Image` subclasses.
+- `u3d-ai-linker` & `lua-device-debug`: include `unity-ui-observe` in `AgentSkillStateModel.KnownSkills`, refresh `LuaDeviceDebugEditorBootstrap` port-registry heartbeats on `EditorApplication.update`, recognize POSIX `EADDRINUSE` (`48`, `98`) in `EditorServiceEndpoint`, and check `evidence.py` `invoke()` subprocess exit codes and `ok: false` payloads.
+
 ## [0.2.23] - 2026-11-27
 
 ### Fixed
@@ -183,6 +201,7 @@ Interactions require Play mode and an active EventSystem. Events are injected in
 - Preserve independent internal assemblies while bundling Python clients, skills, and managed agent rule fragments under `Agent~`.
 - Migrate stable/dev registries, test hosts, installation examples, and agent sync to the single package.
 
+[0.2.24]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.23...u3d-dev-tools-ai-v0.2.24
 [0.2.23]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.22...u3d-dev-tools-ai-v0.2.23
 [0.2.22]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.21...u3d-dev-tools-ai-v0.2.22
 [0.2.21]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.20...u3d-dev-tools-ai-v0.2.21
