@@ -5,6 +5,14 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 
 ## Unreleased
 
+## [0.2.25] - 2026-12-02
+
+### Fixed
+- `editor-debug`: enqueue `/invoke --defer` requests after the HTTP response stream closes and drain them on `EditorApplication.update` instead of `EditorApplication.delayCall`, so deferred calls such as `EnterPlaymode` and `ExitPlaymode` run reliably when the Editor window is unfocused.
+- `unity-ui-observe`: pump `EditorApplication.QueuePlayerLoopUpdate` and `InternalEditorUtility.RepaintAllViews` during `evidence.py` `CaptureScreenshot` polling and `UiWorldActor` live frame stepping so screenshots and multi-frame world gestures advance when the Editor is unfocused and `Application.runInBackground` is `false`.
+- `unity-ui-observe`: parse arguments explicitly in `act.ps1` so `-File` callers using `--` separators and negative coordinates (such as `--by -120 -40`) forward cleanly without PowerShell parameter-binding ambiguity.
+- `u3d-ai-linker`: lazy-load `_project` and `_user` settings across action handlers such as `RequestSyncAgents`, and seed `defaultEnabled` ready tools in memory when `ProjectSettings/U3DAILinkerSettings.asset` does not yet exist on disk.
+
 ## [0.2.24] - 2026-12-02
 
 ### Added
@@ -201,6 +209,7 @@ Interactions require Play mode and an active EventSystem. Events are injected in
 - Preserve independent internal assemblies while bundling Python clients, skills, and managed agent rule fragments under `Agent~`.
 - Migrate stable/dev registries, test hosts, installation examples, and agent sync to the single package.
 
+[0.2.25]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.24...u3d-dev-tools-ai-v0.2.25
 [0.2.24]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.23...u3d-dev-tools-ai-v0.2.24
 [0.2.23]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.22...u3d-dev-tools-ai-v0.2.23
 [0.2.22]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.21...u3d-dev-tools-ai-v0.2.22
