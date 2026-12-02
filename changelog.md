@@ -5,6 +5,11 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 
 ## Unreleased
 
+## [0.2.26] - 2026-12-02
+
+### Fixed
+- `unity-ui-observe`: add refcounted `UiBackgroundScope` in `UiFrameDispatcher`, `UiWaiter`, and `UiWorldActor` plus `background_play_scope` in `evidence.py` to temporarily enable runtime `Application.runInBackground` while the Editor is unfocused and `runInBackground` is `false`, restoring the original value when operations complete or PlayMode exits.
+
 ## [0.2.25] - 2026-12-02
 
 ### Fixed
@@ -209,6 +214,7 @@ Interactions require Play mode and an active EventSystem. Events are injected in
 - Preserve independent internal assemblies while bundling Python clients, skills, and managed agent rule fragments under `Agent~`.
 - Migrate stable/dev registries, test hosts, installation examples, and agent sync to the single package.
 
+[0.2.26]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.25...u3d-dev-tools-ai-v0.2.26
 [0.2.25]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.24...u3d-dev-tools-ai-v0.2.25
 [0.2.24]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.23...u3d-dev-tools-ai-v0.2.24
 [0.2.23]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.22...u3d-dev-tools-ai-v0.2.23
