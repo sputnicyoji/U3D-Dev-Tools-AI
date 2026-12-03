@@ -5,6 +5,12 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 
 ## Unreleased
 
+## [0.2.27] - 2026-12-03
+
+### Fixed
+- `editor-debug`: call `AssetDatabase.Refresh()` before `CompilationPipeline.RequestScriptCompilation()` in `RecompileHandler.Run()` so `/recompile` imports external disk edits when the Editor window is unfocused, and document unfocused refresh workflows in `test-runner-mcp` and `unity-editor-debug-mcp` skills.
+- `test-runner`, `editor-debug`, and `lua-device-debug`: reject cross-origin requests carrying a non-empty `Origin` header (`403`), enforce `Content-Type: application/json` on `POST /run-tests` and `LuaDeviceDebugServer` `POST` endpoints (and reject `GET /commands` and `GET /execute`) while preserving `GET /ping` probe compatibility, and parse JSON payloads with `DateParseHandling.None` so ISO-8601 strings round-trip without `Date` token conversion.
+
 ## [0.2.26] - 2026-12-02
 
 ### Fixed
@@ -214,6 +220,7 @@ Interactions require Play mode and an active EventSystem. Events are injected in
 - Preserve independent internal assemblies while bundling Python clients, skills, and managed agent rule fragments under `Agent~`.
 - Migrate stable/dev registries, test hosts, installation examples, and agent sync to the single package.
 
+[0.2.27]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.26...u3d-dev-tools-ai-v0.2.27
 [0.2.26]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.25...u3d-dev-tools-ai-v0.2.26
 [0.2.25]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.24...u3d-dev-tools-ai-v0.2.25
 [0.2.24]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.23...u3d-dev-tools-ai-v0.2.24
