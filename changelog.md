@@ -5,6 +5,16 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 
 ## Unreleased
 
+## [0.2.28] - 2026-12-03
+
+### Added
+- `u3d-ai-linker`: add relative `AgentRootRelativePath` (for Unity projects nested under a repository subdirectory), automatic relative CLI/project path specialization in managed fragments, `@AGENTS.md` import-stub preservation for `CLAUDE.md`, and `DisabledSkillIds` per-skill toggles with safe managed link/cache cleanup.
+- `maintainer` & `tools`: add repo-tracked `u3d-dev-tools-maintainer` skill (`.agents/skills` and `.claude/skills`), add unified `tools/verify-repo.py` gate, and expand `tools/check-u3d-linker-stable.ps1` to validate `Registry/dev.json`, 40-hex commit existence, `README.md` tag references, and `changelog.md` headers.
+
+### Fixed
+- `u3d-ai-linker`: exclude `__pycache__/`, `*.pyc`, `*.pyo`, and `*.meta` in `ContentHash` and `AgentSyncService.CopyTreeRecursive` so running Python clients no longer triggers false `Stale` status, wire `PanelStateModel` `_agentStates`, show `Package Version`, and remove duplicated Settings UI action buttons.
+- `Agent~`: refresh all four `Agent~/fragments/*`, add bidirectional `unity-editor-debug-mcp` <-> `unity-ui-observe` and `/recompile` routing, add pure-C# fast-skip guidance in `unity-lua-device-debug`, and fix contradictions/omissions in `references/*.md`.
+
 ## [0.2.27] - 2026-12-03
 
 ### Fixed
