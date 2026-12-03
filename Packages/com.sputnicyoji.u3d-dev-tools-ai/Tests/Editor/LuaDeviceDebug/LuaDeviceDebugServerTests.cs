@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine.TestTools;
@@ -149,6 +150,83 @@ namespace Yoji.LuaDeviceDebug.Tests
             Assert.AreEqual("INVALID_REQUEST", response.Body["error"].Value<string>("code"));
         }
 
+        [Test]
+        public void OriginHeader_ReturnsForbidden()
+        {
+            var response = RawRequest(
+                "POST /ping HTTP/1.1\r\n" +
+                "Host: 127.0.0.1\r\n" +
+                "Origin: https://evil.example\r\n" +
+                "Content-Type: application/json\r\n" +
+                "Content-Length: 2\r\n" +
+                "\r\n{}");
+
+            Assert.AreEqual(403, response.Status);
+            Assert.IsFalse(response.Body.Value<bool>("ok"));
+            Assert.AreEqual("CROSS_ORIGIN_REJECTED", response.Body["error"].Value<string>("code"));
+        }
+
+        [Test]
+        public void PostWithoutJsonContentType_ReturnsForbiddenWithoutExecuting()
+        {
+            const string payload = "{\"command\":\"system.info\",\"args\":{}}";
+            var response = RawRequest(
+                "POST /execute HTTP/1.1\r\n" +
+                "Host: 127.0.0.1\r\n" +
+                "Content-Type: application/x-www-form-urlencoded\r\n" +
+                "Content-Length: " + payload.Length + "\r\n" +
+                "\r\n" + payload);
+
+            Assert.AreEqual(403, response.Status);
+            Assert.IsFalse(response.Body.Value<bool>("ok"));
+            Assert.AreEqual("INVALID_CONTENT_TYPE", response.Body["error"].Value<string>("code"));
+            Assert.AreEqual(0, m_Host.ExecuteCount);
+        }
+
+        [Test]
+        public void GetCommandsOrExecute_ReturnsBadRequest()
+        {
+            foreach (var path in new[] { "/commands", "/execute" })
+            {
+                var response = RawRequest(
+                    "GET " + path + " HTTP/1.1\r\n" +
+                    "Host: 127.0.0.1\r\n" +
+                    "\r\n");
+
+                Assert.AreEqual(400, response.Status);
+                Assert.AreEqual("INVALID_REQUEST", response.Body["error"].Value<string>("code"));
+            }
+            Assert.AreEqual(0, m_Host.ExecuteCount);
+        }
+
+        [Test]
+        public void GetPingWithoutContentType_ReturnsServiceInfo()
+        {
+            var response = RawRequest(
+                "GET /ping HTTP/1.1\r\n" +
+                "Host: 127.0.0.1\r\n" +
+                "\r\n");
+
+            Assert.AreEqual(200, response.Status);
+            Assert.IsTrue(response.Body.Value<bool>("ok"));
+            Assert.AreEqual(LuaDeviceDebugPackage.ServiceId, response.Body["result"].Value<string>("service"));
+        }
+
+        [UnityTest]
+        public IEnumerator Execute_Iso8601StringsInArgsAndHostResult_PreservesStringsWithoutDateTokenError()
+        {
+            HttpResult response = null;
+            yield return PostAsync(
+                "/execute",
+                "{\"command\":\"system.info\",\"args\":{\"ts\":\"2026-12-03T10:00:00Z\"}}",
+                delegate(HttpResult value) { response = value; });
+
+            Assert.AreEqual(200, response.Status);
+            Assert.IsTrue(response.Body.Value<bool>("ok"));
+            Assert.AreEqual(JTokenType.String, response.Body["result"]["args"]["ts"].Type);
+            Assert.AreEqual("2026-12-03T10:00:00Z", response.Body["result"]["args"].Value<string>("ts"));
+        }
+
         private IEnumerator PostAsync(string path, string json, Action<HttpResult> onResult)
         {
             Exception error = null;
@@ -217,7 +295,7 @@ namespace Yoji.LuaDeviceDebug.Tests
                         while (!string.IsNullOrEmpty(line = reader.ReadLine())) { }
 
                         var body = reader.ReadToEnd();
-                        return new HttpResult(status, JObject.Parse(body));
+                        return new HttpResult(status, ParseTestJson(body));
                     }
                 }
             }
@@ -227,8 +305,14 @@ namespace Yoji.LuaDeviceDebug.Tests
         {
             using (var reader = new StreamReader(response.GetResponseStream()))
             {
-                return new HttpResult((int)response.StatusCode, JObject.Parse(reader.ReadToEnd()));
+                return new HttpResult((int)response.StatusCode, ParseTestJson(reader.ReadToEnd()));
             }
+        }
+
+        private static JObject ParseTestJson(string raw)
+        {
+            using (var reader = new JsonTextReader(new StringReader(raw)) { DateParseHandling = DateParseHandling.None })
+                return JObject.Load(reader);
         }
 
         private static int FindFreePort()

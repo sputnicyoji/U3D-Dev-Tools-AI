@@ -3,9 +3,11 @@ using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.PackageManager;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Yoji.EditorCore;
@@ -139,6 +141,34 @@ namespace Yoji.EditorDebug.Tests
                 Ui.UiBackgroundScope.SetRunInBackground = origSet;
                 Ui.UiBackgroundScope.NudgePlayerLoop = origNudge;
             }
+        }
+
+        [Test]
+        public void ParseJsonBody_PreservesIso8601StringsAndRejectsTrailingTokens()
+        {
+            var obj = EditorDebugMCP.ParseJsonBody("{\"ts\":\"2026-12-03T10:00:00Z\"}");
+            Assert.AreEqual(JTokenType.String, obj["ts"].Type);
+            Assert.AreEqual("2026-12-03T10:00:00Z", obj["ts"].Value<string>());
+            Assert.AreEqual("2026-12-03T10:00:00Z", ArgumentCoercer.Coerce(obj["ts"], typeof(object)));
+
+            Assert.Throws<JsonReaderException>(() => EditorDebugMCP.ParseJsonBody("{} trailing"));
+            Assert.Throws<JsonReaderException>(() => EditorDebugMCP.ParseJsonBody("[1,2]"));
+        }
+
+        [Test]
+        public void RecompileHandler_RefreshesAssetDatabaseBeforeScriptCompilation()
+        {
+            var packagePath = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(EditorDebugMCP).Assembly).resolvedPath;
+            var source = File.ReadAllText(Path.Combine(
+                packagePath,
+                "Editor",
+                "EditorDebug",
+                "RecompileHandler.cs"));
+
+            var refreshIdx = source.IndexOf("AssetDatabase.Refresh();", StringComparison.Ordinal);
+            var compileIdx = source.IndexOf("CompilationPipeline.RequestScriptCompilation();", StringComparison.Ordinal);
+            Assert.GreaterOrEqual(refreshIdx, 0, "Expected AssetDatabase.Refresh() in EditorDebug RecompileHandler");
+            Assert.Greater(compileIdx, refreshIdx, "AssetDatabase.Refresh() must precede RequestScriptCompilation()");
         }
     }
 }

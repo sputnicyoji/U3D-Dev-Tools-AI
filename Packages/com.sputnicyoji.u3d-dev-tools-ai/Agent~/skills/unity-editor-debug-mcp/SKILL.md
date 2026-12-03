@@ -30,6 +30,7 @@ When automatic discovery has a project/PID scope (explicit or inferred from cwd)
 4. Invoke or batch.
    Use `invoke`, `invoke-chain`, `console`, or `batch`.
    Prefer batch for related reads.
+   When files changed on disk while the Editor is unfocused (git pull, external edits), call /recompile (or AssetDatabase.Refresh via invoke --defer) first so Unity imports and compiles the new scripts.
    Use `invoke --defer` for calls that trigger domain reload or play transition (`EnterPlaymode`, `ExitPlaymode`,
    forced reimports): the action runs on the next editor tick after the response is written, so the reload cannot
    race the pending HTTP response and stall the Editor. After a deferred call, poll `/ping` for the new state.

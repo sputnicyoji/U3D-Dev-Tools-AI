@@ -41,6 +41,7 @@ namespace Yoji.EditorDebug
                     s_CompilationStarted = false;
                     s_CompilationFinished = false;
                     s_HasErrors = false;
+                    AssetDatabase.Refresh();
                     CompilationPipeline.RequestScriptCompilation();
                     return null;
                 }, out _);

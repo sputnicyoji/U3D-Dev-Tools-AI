@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Net;
 using System.Text;
 using System.Threading;
@@ -152,7 +153,7 @@ namespace Yoji.EditorDebug
                 var path = ctx.Request.Url.AbsolutePath;
                 GuardUiWrite(path, ctx.Request.HttpMethod, ctx.Request.ContentType);
                 var body = RequestBodyReader.ReadUtf8(ctx.Request.InputStream, ctx.Request.ContentLength64);
-                var req = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
+                var req = ParseJsonBody(body);
                 // 只给只读的 /ui/snapshot 与 /ui/hit 开 GET 查询参数：跨站 <img> GET 不带 Origin，对 /invoke、/ui/act 开放就能触发调用或点击
                 if (path == "/ui/snapshot" || path == "/ui/hit")
                     MergeQuery(ctx.Request.QueryString, req);
@@ -164,6 +165,24 @@ namespace Yoji.EditorDebug
             }
             WriteResponse(ctx, envelope);
             afterResponse?.Invoke();
+        }
+
+        internal static JObject ParseJsonBody(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return new JObject();
+            using (var reader = new JsonTextReader(new StringReader(raw)) { DateParseHandling = DateParseHandling.None })
+            {
+                var token = JToken.Load(reader);
+                while (reader.Read())
+                {
+                    if (reader.TokenType != JsonToken.Comment)
+                        throw new JsonReaderException("Additional text encountered after finished reading JSON content.");
+                }
+                if (token.Type != JTokenType.Object)
+                    throw new JsonReaderException("JSON request body must be an object.");
+                return (JObject)token;
+            }
         }
 
         private static JObject Route(string path, string method, JObject req, out Action afterResponse)
