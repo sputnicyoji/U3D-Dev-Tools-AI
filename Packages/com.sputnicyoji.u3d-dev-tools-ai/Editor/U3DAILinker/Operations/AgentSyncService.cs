@@ -233,11 +233,28 @@ namespace Yoji.U3DAILinker.Operations
 
         private static void CopyTree(string src, string dst)
         {
-            Directory.CreateDirectory(dst);
-            foreach (var dir in Directory.GetDirectories(src, "*", SearchOption.AllDirectories))
-                Directory.CreateDirectory(dir.Replace(src, dst));
-            foreach (var file in Directory.GetFiles(src, "*", SearchOption.AllDirectories))
-                File.Copy(file, file.Replace(src, dst), true);
+            CopyTreeRecursive(src, src, dst);
+        }
+
+        private static void CopyTreeRecursive(string rootSrc, string currentSrc, string currentDst)
+        {
+            Directory.CreateDirectory(currentDst);
+
+            foreach (var dir in Directory.GetDirectories(currentSrc))
+            {
+                var rel = ContentHash.Relative(rootSrc, dir);
+                if (ContentHash.ShouldIgnoreRelativePath(rel))
+                    continue;
+                CopyTreeRecursive(rootSrc, dir, Path.Combine(currentDst, Path.GetFileName(dir)));
+            }
+
+            foreach (var file in Directory.GetFiles(currentSrc))
+            {
+                var rel = ContentHash.Relative(rootSrc, file);
+                if (ContentHash.ShouldIgnoreRelativePath(rel))
+                    continue;
+                File.Copy(file, Path.Combine(currentDst, Path.GetFileName(file)), true);
+            }
         }
 
         private static void SafeDelete(string dir)

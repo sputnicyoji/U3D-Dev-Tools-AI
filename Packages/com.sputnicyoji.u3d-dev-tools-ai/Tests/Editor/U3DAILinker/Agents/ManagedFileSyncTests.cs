@@ -86,5 +86,21 @@ namespace Yoji.U3DAILinker.Tests.Agents
             StringAssert.Contains("CLAUDE.md", error);
             Assert.AreEqual(corrupt, File.ReadAllText(m_Claude));
         }
+
+        [Test]
+        public void Sync_WhenClaudeIsAtAgentsImportStub_PreservesStubAndWritesAgentsOnly()
+        {
+            const string stub = "@AGENTS.md\n";
+            File.WriteAllText(m_Claude, stub);
+            var sources = new List<IFragmentSource> { Src("a", "skill-a", 1) };
+
+            var ok = ManagedFileSync.Sync(m_Claude, m_Agents, sources, out var error);
+
+            Assert.IsTrue(ok, error);
+            Assert.AreEqual(stub, File.ReadAllText(m_Claude));
+            var agents = File.ReadAllText(m_Agents).Replace("\r\n", "\n");
+            StringAssert.Contains("A_a", agents);
+            StringAssert.DoesNotContain("C_a", agents);
+        }
     }
 }

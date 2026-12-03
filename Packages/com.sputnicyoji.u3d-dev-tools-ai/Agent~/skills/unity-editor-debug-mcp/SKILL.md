@@ -7,6 +7,7 @@ description: Inspect a live Unity Editor through HTTP+JSON. Use for Console, Hie
 
 Use this skill to inspect the running Editor.
 Prefer evidence reads over GUI assumptions.
+For live uGUI state, occlusion (`hitTop`/`coveredBy`), guide masks, PlayMode UI `act`, or `world` pointer taps, use `unity-ui-observe`.
 `/eval` reads one-line member chains (`Type.Member.Method("arg")`) through the same reflection path as `invoke`; use `describe` and `invoke` when the type or overload is uncertain.
 
 ## Operational loop
@@ -30,7 +31,7 @@ When automatic discovery has a project/PID scope (explicit or inferred from cwd)
 4. Invoke or batch.
    Use `invoke`, `invoke-chain`, `console`, or `batch`.
    Prefer batch for related reads.
-   When files changed on disk while the Editor is unfocused (git pull, external edits), call /recompile (or AssetDatabase.Refresh via invoke --defer) first so Unity imports and compiles the new scripts.
+   When files changed on disk while the Editor is unfocused (git pull, external edits), prefer `test-runner-mcp recompile` (gated on `JobStore` Idle) before running tests; use `unity-editor-debug-mcp recompile` (or `AssetDatabase.Refresh` via `invoke --defer`) for standalone script refresh and inspection.
    Use `invoke --defer` for calls that trigger domain reload or play transition (`EnterPlaymode`, `ExitPlaymode`,
    forced reimports): the action runs on the next editor tick after the response is written, so the reload cannot
    race the pending HTTP response and stall the Editor. After a deferred call, poll `/ping` for the new state.

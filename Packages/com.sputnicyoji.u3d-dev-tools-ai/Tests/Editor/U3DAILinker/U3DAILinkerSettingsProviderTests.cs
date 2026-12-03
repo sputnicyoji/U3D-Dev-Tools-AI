@@ -286,6 +286,141 @@ namespace Yoji.U3DAILinker.Tests
             }
         }
 
+        [Test]
+        public void AggregateAgentState_FollowsPrecedence()
+        {
+            Assert.AreEqual(AgentState.NotApplicable,
+                U3DAILinkerSettingsProvider.AggregateAgentState(null));
+            Assert.AreEqual(AgentState.NotApplicable,
+                U3DAILinkerSettingsProvider.AggregateAgentState(new AgentSkillStatusRow[0]));
+
+            Assert.AreEqual(AgentState.Synced,
+                U3DAILinkerSettingsProvider.AggregateAgentState(new[]
+                {
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Synced },
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Synced },
+                }));
+
+            Assert.AreEqual(AgentState.Stale,
+                U3DAILinkerSettingsProvider.AggregateAgentState(new[]
+                {
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Synced },
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Stale },
+                }));
+
+            Assert.AreEqual(AgentState.Missing,
+                U3DAILinkerSettingsProvider.AggregateAgentState(new[]
+                {
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Stale },
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Missing },
+                }));
+
+            Assert.AreEqual(AgentState.Missing,
+                U3DAILinkerSettingsProvider.AggregateAgentState(new[]
+                {
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Stale },
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.SourceMissing },
+                }));
+
+            Assert.AreEqual(AgentState.Conflict,
+                U3DAILinkerSettingsProvider.AggregateAgentState(new[]
+                {
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Missing },
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Conflict },
+                }));
+
+            Assert.AreEqual(AgentState.Synced,
+                U3DAILinkerSettingsProvider.AggregateAgentState(new[]
+                {
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Synced },
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Synced },
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Synced },
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Disabled },
+                }));
+
+            Assert.AreEqual(AgentState.NotApplicable,
+                U3DAILinkerSettingsProvider.AggregateAgentState(new[]
+                {
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Disabled },
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Disabled },
+                }));
+
+            Assert.AreEqual(AgentState.Stale,
+                U3DAILinkerSettingsProvider.AggregateAgentState(new[]
+                {
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Synced },
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Stale },
+                    new AgentSkillStatusRow { State = AgentSkillSyncState.Disabled },
+                }));
+        }
+
+        [Test]
+        public void BuildDiagnosticReport_IncludesAgentRootRelativePathAndDisabledSkillIds()
+        {
+            var project = ScriptableObjectFactory.CreateSettings(LinkerChannel.Stable, "u3d-dev-tools-ai");
+            project.AgentRootRelativePath = "..";
+            project.DisabledSkillIds.Add("unity-ui-observe");
+            var user = ScriptableObjectFactory.CreateUserSettings("C:/Example/U3D-Dev-Tools-AI");
+            var registry = new LinkerRegistry
+            {
+                Channel = LinkerChannel.Stable,
+                Entries =
+                {
+                    Entry("u3d-dev-tools-ai", "com.sputnicyoji.u3d-dev-tools-ai"),
+                }
+            };
+
+            var report = U3DAILinkerSettingsProvider.BuildDiagnosticReport(
+                project,
+                user,
+                registry,
+                new System.Collections.Generic.Dictionary<string, InstalledPackageInfo>(),
+                new System.Collections.Generic.Dictionary<string, AgentState>(),
+                RegistrySource.BundledSnapshot,
+                OperationState.Idle,
+                "stable",
+                null,
+                "",
+                "E:/Project/Library/PackageCache/com.sputnicyoji.u3d-dev-tools-ai");
+
+            StringAssert.Contains("AgentRootRelativePath: ..", report);
+            StringAssert.Contains("DisabledSkillIds: unity-ui-observe", report);
+        }
+
+        [Test]
+        public void BuildDiagnosticReport_IncludesAgentStateFromDictionary()
+        {
+            var project = ScriptableObjectFactory.CreateSettings(LinkerChannel.Stable, "u3d-dev-tools-ai");
+            var user = ScriptableObjectFactory.CreateUserSettings("C:/Example/U3D-Dev-Tools-AI");
+            var registry = new LinkerRegistry
+            {
+                Channel = LinkerChannel.Stable,
+                Entries =
+                {
+                    Entry("u3d-dev-tools-ai", "com.sputnicyoji.u3d-dev-tools-ai"),
+                }
+            };
+            var agentStates = new System.Collections.Generic.Dictionary<string, AgentState>
+            {
+                ["u3d-dev-tools-ai"] = AgentState.Synced,
+            };
+
+            var report = U3DAILinkerSettingsProvider.BuildDiagnosticReport(
+                project,
+                user,
+                registry,
+                new System.Collections.Generic.Dictionary<string, InstalledPackageInfo>(),
+                agentStates,
+                RegistrySource.BundledSnapshot,
+                OperationState.Idle,
+                "stable",
+                null,
+                "",
+                "E:/Project/Library/PackageCache/com.sputnicyoji.u3d-dev-tools-ai");
+
+            StringAssert.Contains("agent=Synced", report);
+        }
+
         private static RegistryEntryView Entry(string id, string packageName)
         {
             return new RegistryEntryView

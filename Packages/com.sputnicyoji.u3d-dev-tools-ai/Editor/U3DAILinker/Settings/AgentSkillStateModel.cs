@@ -13,6 +13,7 @@ namespace Yoji.U3DAILinker.Settings
         Missing,
         Conflict,
         SourceMissing,
+        Disabled,
     }
 
     internal enum AgentSkillLinkState
@@ -52,15 +53,39 @@ namespace Yoji.U3DAILinker.Settings
             string packageRoot,
             IJunctionManager junctions)
         {
+            return Build(projectRoot, packageRoot, junctions, null, null, null);
+        }
+
+        public static AgentSkillStatusRow[] Build(
+            string projectRoot,
+            string packageRoot,
+            IJunctionManager junctions,
+            string packageToolId)
+        {
+            return Build(projectRoot, packageRoot, junctions, null, null, packageToolId);
+        }
+
+        public static AgentSkillStatusRow[] Build(
+            string projectRoot,
+            string packageRoot,
+            IJunctionManager junctions,
+            string agentRoot,
+            IReadOnlyCollection<string> disabledSkillIds = null,
+            string packageToolId = null)
+        {
             if (string.IsNullOrEmpty(projectRoot)) throw new ArgumentException("project root missing", nameof(projectRoot));
             if (string.IsNullOrEmpty(packageRoot)) throw new ArgumentException("package root missing", nameof(packageRoot));
             if (junctions == null) throw new ArgumentNullException(nameof(junctions));
 
+            var effectiveAgentRoot = string.IsNullOrEmpty(agentRoot) ? projectRoot : agentRoot;
+            var disabled = disabledSkillIds != null && disabledSkillIds.Count > 0
+                ? new HashSet<string>(disabledSkillIds, StringComparer.Ordinal)
+                : null;
             var skillsRoot = Path.Combine(packageRoot, "Agent~", "skills");
             var skillNames = DiscoverSkillNames(skillsRoot);
 
             return skillNames
-                .Select(skillName => BuildRow(projectRoot, skillsRoot, skillName, junctions))
+                .Select(skillName => BuildRow(projectRoot, effectiveAgentRoot, skillsRoot, skillName, junctions, disabled, packageToolId))
                 .OrderBy(row => row.SkillName, StringComparer.Ordinal)
                 .ToArray();
         }
@@ -89,14 +114,17 @@ namespace Yoji.U3DAILinker.Settings
 
         private static AgentSkillStatusRow BuildRow(
             string projectRoot,
+            string agentRoot,
             string skillsRoot,
             string skillName,
-            IJunctionManager junctions)
+            IJunctionManager junctions,
+            HashSet<string> disabledSkillIds,
+            string packageToolId)
         {
             var sourcePath = Path.Combine(skillsRoot, skillName);
             var generatedPath = Path.Combine(projectRoot, ".u3d-ai-linker", "skills", skillName);
-            var claudeLinkPath = Path.Combine(projectRoot, ".claude", "skills", skillName);
-            var agentsLinkPath = Path.Combine(projectRoot, ".agents", "skills", skillName);
+            var claudeLinkPath = Path.Combine(agentRoot, ".claude", "skills", skillName);
+            var agentsLinkPath = Path.Combine(agentRoot, ".agents", "skills", skillName);
 
             var row = new AgentSkillStatusRow
             {
@@ -108,6 +136,29 @@ namespace Yoji.U3DAILinker.Settings
                 ClaudeLinkState = GetLinkState(claudeLinkPath, generatedPath, junctions),
                 AgentsLinkState = GetLinkState(agentsLinkPath, generatedPath, junctions),
             };
+
+            if (disabledSkillIds != null && disabledSkillIds.Contains(skillName))
+            {
+                if (HasManagedOwnership(generatedPath, skillName, packageToolId, out var disabledOwnershipHash))
+                {
+                    row.OwnershipHash = disabledOwnershipHash;
+                    row.State = AgentSkillSyncState.Stale;
+                    row.Message = "skill disabled; press Sync Agent Skills to remove managed links";
+                    return row;
+                }
+
+                if (row.ClaudeLinkState == AgentSkillLinkState.Linked ||
+                    row.AgentsLinkState == AgentSkillLinkState.Linked)
+                {
+                    row.State = AgentSkillSyncState.Stale;
+                    row.Message = "skill disabled; press Sync Agent Skills to remove managed links";
+                    return row;
+                }
+
+                row.State = AgentSkillSyncState.Disabled;
+                row.Message = "disabled in project settings";
+                return row;
+            }
 
             if (!File.Exists(Path.Combine(sourcePath, "SKILL.md")))
             {
@@ -141,7 +192,10 @@ namespace Yoji.U3DAILinker.Settings
 
                 row.OwnershipHash = ownership.ContentHash;
 
-                if (!string.Equals(ownership.ToolId, skillName, StringComparison.Ordinal))
+                var toolIdMatches =
+                    string.Equals(ownership.ToolId, skillName, StringComparison.Ordinal) ||
+                    (!string.IsNullOrEmpty(packageToolId) && string.Equals(ownership.ToolId, packageToolId, StringComparison.Ordinal));
+                if (!toolIdMatches)
                 {
                     row.State = AgentSkillSyncState.Conflict;
                     row.Message = "generated skill ownership toolId mismatch";
@@ -191,6 +245,30 @@ namespace Yoji.U3DAILinker.Settings
             row.State = AgentSkillSyncState.Synced;
             row.Message = "synced";
             return row;
+        }
+
+        private static bool HasManagedOwnership(
+            string generatedPath,
+            string skillName,
+            string packageToolId,
+            out string ownershipHash)
+        {
+            ownershipHash = null;
+            if (!Directory.Exists(generatedPath))
+                return false;
+
+            var ownership = OwnershipFile.Read(generatedPath);
+            if (ownership == null || string.IsNullOrEmpty(ownership.ToolId))
+                return false;
+
+            var matches =
+                string.Equals(ownership.ToolId, skillName, StringComparison.Ordinal) ||
+                (!string.IsNullOrEmpty(packageToolId) && string.Equals(ownership.ToolId, packageToolId, StringComparison.Ordinal));
+            if (!matches)
+                return false;
+
+            ownershipHash = ownership.ContentHash;
+            return true;
         }
 
         private static AgentSkillLinkState GetLinkState(

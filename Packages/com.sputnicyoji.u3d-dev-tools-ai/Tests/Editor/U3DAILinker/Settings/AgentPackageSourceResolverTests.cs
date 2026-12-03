@@ -110,6 +110,26 @@ namespace Yoji.U3DAILinker.Tests.Settings
             Assert.AreEqual(0, result.Count);
         }
 
+        [Test]
+        public void Resolve_WithDisabledSkillIds_SkipsOnlyDisabledSkill()
+        {
+            var packageRoot = Path.Combine(m_Root, "pkg");
+            CreateSkillWithFragments(packageRoot, "test-runner-mcp", "tr claude", "tr agents");
+            CreateSkillWithFragments(packageRoot, "unity-editor-debug-mcp", "ed claude", "ed agents");
+            CreateSkillWithFragments(packageRoot, "unity-lua-device-debug", "lua claude", "lua agents");
+
+            var provider = new FakeResolvedPathProvider("com.sputnicyoji.u3d-dev-tools-ai", packageRoot);
+            var result = AgentPackageSourceResolver.Resolve(
+                Registry("u3d-dev-tools-ai", "com.sputnicyoji.u3d-dev-tools-ai", agentAssets: "Agent~"),
+                new[] { "u3d-dev-tools-ai" },
+                provider,
+                new[] { "unity-editor-debug-mcp" });
+
+            Assert.AreEqual(2, result.Count);
+            Assert.AreEqual("test-runner-mcp", result[0].SkillName);
+            Assert.AreEqual("unity-lua-device-debug", result[1].SkillName);
+        }
+
 
         private static void CreateSkillWithFragments(string packageRoot, string skillName, string claude, string agents)
         {

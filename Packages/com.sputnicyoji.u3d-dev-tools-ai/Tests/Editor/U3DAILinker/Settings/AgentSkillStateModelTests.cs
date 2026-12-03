@@ -233,6 +233,115 @@ namespace Yoji.U3DAILinker.Tests.Settings
             StringAssert.Contains("hash", row.Message);
         }
 
+        [Test]
+        public void Build_PycacheInGeneratedDir_RemainsSynced()
+        {
+            var source = CreateSourceSkill("test-runner-mcp", "source v8");
+            var generated = CreateGeneratedSkill("test-runner-mcp", "source v8");
+            WriteOwnership(generated, "test-runner-mcp", ContentHash.OfDirectory(source));
+            var pycacheDir = Path.Combine(generated, "scripts", "__pycache__");
+            Directory.CreateDirectory(pycacheDir);
+            File.WriteAllText(Path.Combine(pycacheDir, "port_resolver.cpython-313.pyc"), "bytecode");
+            CreateBothLinks("test-runner-mcp", generated);
+
+            var row = Row("test-runner-mcp");
+
+            Assert.AreEqual(AgentSkillSyncState.Synced, row.State);
+        }
+
+        [Test]
+        public void Build_WithPackageToolId_AcceptsPackageToolIdAndRejectsOtherToolId()
+        {
+            var source = CreateSourceSkill("test-runner-mcp", "source v9");
+            var generated = CreateGeneratedSkill("test-runner-mcp", "source v9");
+            WriteOwnership(generated, "u3d-dev-tools-ai", ContentHash.OfDirectory(source));
+            CreateBothLinks("test-runner-mcp", generated);
+
+            var withoutPackageToolId = Row(
+                AgentSkillStateModel.Build(m_ProjectRoot, m_PackageRoot, m_Junctions),
+                "test-runner-mcp");
+            Assert.AreEqual(AgentSkillSyncState.Conflict, withoutPackageToolId.State);
+
+            var withMatchingPackageToolId = Row(
+                AgentSkillStateModel.Build(m_ProjectRoot, m_PackageRoot, m_Junctions, "u3d-dev-tools-ai"),
+                "test-runner-mcp");
+            Assert.AreEqual(AgentSkillSyncState.Synced, withMatchingPackageToolId.State);
+
+            var withMismatchedPackageToolId = Row(
+                AgentSkillStateModel.Build(m_ProjectRoot, m_PackageRoot, m_Junctions, "other-tool"),
+                "test-runner-mcp");
+            Assert.AreEqual(AgentSkillSyncState.Conflict, withMismatchedPackageToolId.State);
+        }
+
+        [Test]
+        public void Build_DisabledSkillCleanlyRemoved_ReturnsDisabled()
+        {
+            CreateSourceSkill("test-runner-mcp", "source v10");
+
+            var rows = AgentSkillStateModel.Build(
+                m_ProjectRoot,
+                m_PackageRoot,
+                m_Junctions,
+                agentRoot: m_ProjectRoot,
+                disabledSkillIds: new[] { "test-runner-mcp" });
+            var row = Row(rows, "test-runner-mcp");
+
+            Assert.AreEqual(AgentSkillSyncState.Disabled, row.State);
+            StringAssert.Contains("disabled", row.Message);
+        }
+
+        [Test]
+        public void Build_DisabledSkillWithRemainingManagedArtifacts_ReturnsStale()
+        {
+            var source = CreateSourceSkill("test-runner-mcp", "source v11");
+            var generated = CreateGeneratedSkill("test-runner-mcp", "source v11");
+            WriteOwnership(generated, "test-runner-mcp", ContentHash.OfDirectory(source));
+            CreateBothLinks("test-runner-mcp", generated);
+
+            var rows = AgentSkillStateModel.Build(
+                m_ProjectRoot,
+                m_PackageRoot,
+                m_Junctions,
+                agentRoot: m_ProjectRoot,
+                disabledSkillIds: new[] { "test-runner-mcp" });
+            var row = Row(rows, "test-runner-mcp");
+
+            Assert.AreEqual(AgentSkillSyncState.Stale, row.State);
+            StringAssert.Contains("Sync Agent Skills", row.Message);
+        }
+
+        [Test]
+        public void Build_SeparateAgentRoot_ChecksLinksUnderAgentRoot()
+        {
+            var repoRoot = Path.Combine(m_Root, "repo");
+            var clientRoot = Path.Combine(repoRoot, "client");
+            Directory.CreateDirectory(clientRoot);
+
+            var source = CreateSourceSkill("test-runner-mcp", "source v12");
+            var generated = Path.Combine(clientRoot, ".u3d-ai-linker", "skills", "test-runner-mcp");
+            Directory.CreateDirectory(generated);
+            File.WriteAllText(Path.Combine(generated, "SKILL.md"), "source v12");
+            WriteOwnership(generated, "test-runner-mcp", ContentHash.OfDirectory(source));
+
+            var claudeLink = Path.Combine(repoRoot, ".claude", "skills", "test-runner-mcp");
+            var agentsLink = Path.Combine(repoRoot, ".agents", "skills", "test-runner-mcp");
+            m_Junctions.Create(claudeLink, generated);
+            m_Junctions.Create(agentsLink, generated);
+
+            var rows = AgentSkillStateModel.Build(
+                clientRoot,
+                m_PackageRoot,
+                m_Junctions,
+                agentRoot: repoRoot);
+            var row = Row(rows, "test-runner-mcp");
+
+            Assert.AreEqual(AgentSkillSyncState.Synced, row.State);
+            Assert.AreEqual(claudeLink, row.ClaudeLinkPath);
+            Assert.AreEqual(agentsLink, row.AgentsLinkPath);
+            Assert.AreEqual(AgentSkillLinkState.Linked, row.ClaudeLinkState);
+            Assert.AreEqual(AgentSkillLinkState.Linked, row.AgentsLinkState);
+        }
+
         private AgentSkillStatusRow Row(string skillName)
         {
             var rows = AgentSkillStateModel.Build(m_ProjectRoot, m_PackageRoot, m_Junctions);

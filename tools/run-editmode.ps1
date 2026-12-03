@@ -20,7 +20,7 @@
   (an Editor upgrade rewrites ProjectSettings.asset), so the worktree stays clean.
 
 .PARAMETER Project
-  test-runner | editor-debug | lua-device-debug  (folder under TestProjects/), or an
+  editor-core | test-runner | editor-debug | lua-device-debug | u3d-ai-linker (folder under TestProjects/), or an
   absolute project path.
 
 .EXAMPLE

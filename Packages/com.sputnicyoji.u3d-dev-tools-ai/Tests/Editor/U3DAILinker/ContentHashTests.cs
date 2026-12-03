@@ -83,5 +83,39 @@ namespace Yoji.U3DAILinker.Tests
             Assert.Throws<DirectoryNotFoundException>(
                 () => ContentHash.OfDirectory(Path.Combine(m_Root, "nope")));
         }
+
+        [Test] public void PythonBytecodeAndUnityMeta_AreExcludedFromHash()
+        {
+            var a = Dir("a");
+            var b = Dir("b");
+            WriteFile(a, "SKILL.md", "x");
+            WriteFile(a, "scripts/port_resolver.py", "print(1)");
+
+            WriteFile(b, "SKILL.md", "x");
+            WriteFile(b, "SKILL.md.meta", "guid: 1234");
+            WriteFile(b, "scripts/port_resolver.py", "print(1)");
+            WriteFile(b, "scripts/__pycache__/foo.cpython-313.pyc", "bytecode");
+            WriteFile(b, "scripts/bar.pyc", "pyc");
+            WriteFile(b, "scripts/bar.pyo", "pyo");
+
+            Assert.AreEqual(ContentHash.OfDirectory(a), ContentHash.OfDirectory(b));
+        }
+
+        [Test] public void ShouldIgnoreRelativePath_HandlesIgnoredAndValidPaths()
+        {
+            Assert.IsTrue(ContentHash.ShouldIgnoreRelativePath(null));
+            Assert.IsTrue(ContentHash.ShouldIgnoreRelativePath(""));
+            Assert.IsTrue(ContentHash.ShouldIgnoreRelativePath(".u3d-ai-owner.json"));
+            Assert.IsTrue(ContentHash.ShouldIgnoreRelativePath("sub/.u3d-ai-owner.json"));
+            Assert.IsTrue(ContentHash.ShouldIgnoreRelativePath("scripts\\__pycache__\\foo.cpython-313.pyc"));
+            Assert.IsTrue(ContentHash.ShouldIgnoreRelativePath("__PYCACHE__"));
+            Assert.IsTrue(ContentHash.ShouldIgnoreRelativePath("bar.PYC"));
+            Assert.IsTrue(ContentHash.ShouldIgnoreRelativePath("bar.pyo"));
+            Assert.IsTrue(ContentHash.ShouldIgnoreRelativePath("SKILL.md.meta"));
+
+            Assert.IsFalse(ContentHash.ShouldIgnoreRelativePath("SKILL.md"));
+            Assert.IsFalse(ContentHash.ShouldIgnoreRelativePath("scripts/port_resolver.py"));
+            Assert.IsFalse(ContentHash.ShouldIgnoreRelativePath("scripts/my_pycache_helper.py"));
+        }
     }
 }

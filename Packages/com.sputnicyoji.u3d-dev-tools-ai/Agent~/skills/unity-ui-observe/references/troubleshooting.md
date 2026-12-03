@@ -18,9 +18,10 @@ Prefer authored panel paths; for list cells match on `text` as well.
 
 ## World-space clicks
 
-Physics raycasters and world objects are out of scope; `act` cannot click a world object.
-A guide that points at a world object reports `holeRect` with `targetId=null` only when no uGUI control sits under the hole.
-Objects that carry a world-space canvas button (a click area on a character) report that button as `targetId`.
+`act` targets uGUI controls via `GraphicRaycaster` and cannot click 3D/2D world objects or map cells directly.
+Use `world --path <scene-path> [--iid <iid>]` for world objects, `world --cell <x> <y>` for map cells, and `world --at <x> <y> --action drag|scroll|pinch` for camera gestures; these drive the game's registered `IScriptedPointer` / `IScriptedPointerCells` in Play mode (refused with `no_scripted_pointer` or `no_cell_target` if unregistered).
+`guide` reports `holeRect` with `targetId=null` under a world hole unless a world-space canvas button sits there (in which case `targetId` names that button; check its layer's `renderMode`).
+If a `GraphicRaycaster` element or a non-uGUI/game input blocker (`IScriptedPointerInputBlocker`) intercepts the tap, `world` refuses with `covered` or `blocked` and surfaces the blocker in `coveredBy`.
 
 ## act refused
 

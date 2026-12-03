@@ -25,6 +25,8 @@ namespace Yoji.U3DAILinker.Settings
         private static AgentSkillStatusRow[] _agentSkillRows;
         private static string _agentSkillError;
         private static bool _agentSkillDirty = true;
+        private static string _agentRootInput;
+        private static string _agentRootInputError;
 
         [SettingsProvider]
         public static SettingsProvider CreateProvider()
@@ -38,6 +40,10 @@ namespace Yoji.U3DAILinker.Settings
                 {
                     _project = U3DAILinkerSettingsStore.LoadOrCreateProjectSettings();
                     _user = U3DAILinkerSettingsStore.LoadOrCreateUserSettings();
+                    _agentRootInput = string.IsNullOrEmpty(_project.AgentRootRelativePath)
+                        ? "."
+                        : _project.AgentRootRelativePath;
+                    _agentRootInputError = null;
                     MarkAgentSkillsDirty();
                 },
             };
@@ -79,6 +85,7 @@ namespace Yoji.U3DAILinker.Settings
                     _devSha = null;
                     _installed.Clear();
                     _agentStates.Clear();
+                    MarkAgentSkillsDirty();
                     if (U3DAILinkerSettingsStore.TrySaveProjectSettings(_project, out var error))
                     {
                         // saved
@@ -119,6 +126,9 @@ namespace Yoji.U3DAILinker.Settings
                 EditorGUILayout.HelpBox("Registry not loaded. Press Refresh Registry.", MessageType.Info);
                 return;
             }
+
+            if (_agentSkillDirty)
+                RefreshAgentSkillsCache();
 
             var rows = PanelStateModel.Build(
                 _registry, _installed, _project.EnabledToolIds, _agentStates,
@@ -254,6 +264,64 @@ namespace Yoji.U3DAILinker.Settings
 
             EditorGUILayout.LabelField("Source Package", U3DAILinkerPackage.PackageName);
             EditorGUILayout.LabelField("PackageRoot", PackageRoot);
+            EditorGUILayout.LabelField("Package Version", PackageVersion);
+
+            if (_agentRootInput == null)
+            {
+                _agentRootInput = string.IsNullOrEmpty(_project.AgentRootRelativePath)
+                    ? "."
+                    : _project.AgentRootRelativePath;
+            }
+
+            var editedAgentRoot = EditorGUILayout.TextField("Agent Root (relative)", _agentRootInput);
+            if (editedAgentRoot != _agentRootInput)
+            {
+                _agentRootInput = editedAgentRoot;
+                var normalizedInput = string.IsNullOrWhiteSpace(editedAgentRoot) ? "." : editedAgentRoot.Trim();
+                var previous = _project.AgentRootRelativePath;
+                _project.AgentRootRelativePath = normalizedInput;
+
+                string validationError = null;
+                if (U3DAILinkerSettings.IsInvalidAgentRootRelativePath(normalizedInput, out var invalidReason))
+                {
+                    validationError = invalidReason;
+                }
+                else
+                {
+                    try
+                    {
+                        U3DAILinkerProjectPaths.ResolveAgentRoot(ProjectRoot, normalizedInput);
+                    }
+                    catch (System.Exception ex)
+                    {
+                        validationError = ex.Message;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(validationError))
+                {
+                    _project.AgentRootRelativePath = previous;
+                    _agentRootInputError = validationError;
+                    Debug.LogError("[U3DAILinker] " + validationError);
+                }
+                else if (U3DAILinkerSettingsStore.TrySaveProjectSettings(_project, out var saveError))
+                {
+                    _agentRootInputError = null;
+                    MarkAgentSkillsDirty();
+                }
+                else
+                {
+                    _project.AgentRootRelativePath = previous;
+                    _agentRootInputError = saveError;
+                    Debug.LogError("[U3DAILinker] " + saveError);
+                }
+            }
+
+            if (!string.IsNullOrEmpty(_agentRootInputError))
+                EditorGUILayout.HelpBox(_agentRootInputError, MessageType.Error);
+
+            var resolvedAgentRoot = ResolveAgentRootOrFallback(ProjectRoot, _project, out _);
+            EditorGUILayout.LabelField("AgentRoot", resolvedAgentRoot);
 
             if (_agentSkillDirty)
                 RefreshAgentSkillsCache();
@@ -266,6 +334,7 @@ namespace Yoji.U3DAILinker.Settings
             {
                 using (new EditorGUILayout.HorizontalScope())
                 {
+                    EditorGUILayout.LabelField("enabled", EditorStyles.miniBoldLabel, GUILayout.Width(55));
                     EditorGUILayout.LabelField("skill", EditorStyles.miniBoldLabel, GUILayout.Width(180));
                     EditorGUILayout.LabelField("state", EditorStyles.miniBoldLabel, GUILayout.Width(90));
                     EditorGUILayout.LabelField("Claude link", EditorStyles.miniBoldLabel, GUILayout.Width(90));
@@ -275,8 +344,12 @@ namespace Yoji.U3DAILinker.Settings
 
                 foreach (var row in _agentSkillRows ?? new AgentSkillStatusRow[0])
                 {
+                    var isEnabled = !IsSkillDisabled(row.SkillName);
                     using (new EditorGUILayout.HorizontalScope())
                     {
+                        var nextEnabled = EditorGUILayout.Toggle(isEnabled, GUILayout.Width(55));
+                        if (nextEnabled != isEnabled)
+                            ToggleSkill(row.SkillName, nextEnabled);
                         EditorGUILayout.LabelField(row.SkillName, GUILayout.Width(180));
                         EditorGUILayout.LabelField(row.State.ToString(), GUILayout.Width(90));
                         EditorGUILayout.LabelField(row.ClaudeLinkState.ToString(), GUILayout.Width(90));
@@ -312,17 +385,72 @@ namespace Yoji.U3DAILinker.Settings
             _agentSkillDirty = true;
         }
 
+        internal static AgentState AggregateAgentState(IReadOnlyList<AgentSkillStatusRow> rows)
+        {
+            if (rows == null || rows.Count == 0)
+                return AgentState.NotApplicable;
+
+            var hasActive = false;
+            var hasMissing = false;
+            var hasStale = false;
+            foreach (var row in rows)
+            {
+                if (row == null || row.State == AgentSkillSyncState.Disabled)
+                    continue;
+                hasActive = true;
+                switch (row.State)
+                {
+                    case AgentSkillSyncState.Conflict:
+                        return AgentState.Conflict;
+                    case AgentSkillSyncState.Missing:
+                    case AgentSkillSyncState.SourceMissing:
+                        hasMissing = true;
+                        break;
+                    case AgentSkillSyncState.Stale:
+                        hasStale = true;
+                        break;
+                }
+            }
+
+            if (!hasActive)
+                return AgentState.NotApplicable;
+            if (hasMissing)
+                return AgentState.Missing;
+            if (hasStale)
+                return AgentState.Stale;
+            return AgentState.Synced;
+        }
+
         private static void RefreshAgentSkillsCache()
         {
             try
             {
-                _agentSkillRows = AgentSkillStateModel.Build(ProjectRoot, PackageRoot, JunctionManagerFactory.CreateDefault());
-                _agentSkillError = null;
+                EnsureSettingsLoaded();
+                var agentRoot = ResolveAgentRootOrFallback(ProjectRoot, _project, out var agentRootError);
+                _agentSkillRows = AgentSkillStateModel.Build(
+                    ProjectRoot,
+                    PackageRoot,
+                    JunctionManagerFactory.CreateDefault(),
+                    agentRoot,
+                    _project != null ? _project.DisabledSkillIds : null);
+                _agentSkillError = agentRootError;
+                var aggregate = AggregateAgentState(_agentSkillRows);
+                _agentStates.Clear();
+                _agentStates["u3d-dev-tools-ai"] = aggregate;
+                if (_registry != null)
+                {
+                    foreach (var entry in _registry.Entries)
+                    {
+                        if (!string.IsNullOrEmpty(entry.AgentAssets))
+                            _agentStates[entry.Id] = aggregate;
+                    }
+                }
             }
             catch (System.Exception e)
             {
                 _agentSkillRows = new AgentSkillStatusRow[0];
                 _agentSkillError = e.Message;
+                _agentStates.Clear();
             }
             finally
             {
@@ -334,7 +462,7 @@ namespace Yoji.U3DAILinker.Settings
         {
             EditorGUILayout.LabelField("Actions", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "Install/Update, Restore, Rollback, Agent assets (skills/fragments/links), folder reveal, and diagnostics are wired.",
+                "Registry refresh, manifest install/update/rollback, and diagnostics.",
                 MessageType.Info);
 
             using (new EditorGUI.DisabledScope(!AreActionButtonsEnabled(_operationState)))
@@ -343,13 +471,7 @@ namespace Yoji.U3DAILinker.Settings
                 if (GUILayout.Button("Refresh Registry")) RequestRefreshRegistry();
                 if (GUILayout.Button("Install/Update Selected")) RequestInstallSelected();
                 if (GUILayout.Button("Install/Update All")) RequestInstallAll();
-                using (new EditorGUI.DisabledScope(!AreAgentButtonsEnabled(_operationState, _registry != null)))
-                {
-                    if (GUILayout.Button("Sync Agent Skills")) RequestSyncAgents();
-                    if (GUILayout.Button("Repair Skill Links")) RequestRepairLinks();
-                }
                 if (GUILayout.Button("Rollback Manifest")) RequestRollback();
-                if (GUILayout.Button("Open Generated Skills Folder")) RequestOpenFolder();
                 if (GUILayout.Button("Copy Diagnostic Report")) RequestCopyDiagnostics();
             }
         }
@@ -396,6 +518,56 @@ namespace Yoji.U3DAILinker.Settings
             new Dictionary<string, AgentState>();
         private static readonly Dictionary<string, string> _expectedHashesByPackageName =
             new Dictionary<string, string>();
+
+        private static bool IsSkillDisabled(string skillName)
+        {
+            return _project != null &&
+                   _project.DisabledSkillIds != null &&
+                   _project.DisabledSkillIds.Contains(skillName);
+        }
+
+        private static void ToggleSkill(string skillName, bool enabled)
+        {
+            EnsureSettingsLoaded();
+            if (_project.DisabledSkillIds == null)
+                _project.DisabledSkillIds = new List<string>();
+
+            if (enabled)
+            {
+                _project.DisabledSkillIds.RemoveAll(id => string.Equals(id, skillName, System.StringComparison.Ordinal));
+            }
+            else if (!_project.DisabledSkillIds.Contains(skillName))
+            {
+                _project.DisabledSkillIds.Add(skillName);
+            }
+
+            if (!U3DAILinkerSettingsStore.TrySaveProjectSettings(_project, out var error))
+                Debug.LogError("[U3DAILinker] " + error);
+
+            MarkAgentSkillsDirty();
+        }
+
+        private static string ResolveAgentRootOrFallback(
+            string projectRoot,
+            U3DAILinkerSettings project,
+            out string error)
+        {
+            error = null;
+            if (string.IsNullOrEmpty(projectRoot))
+                return projectRoot;
+
+            try
+            {
+                return U3DAILinkerProjectPaths.ResolveAgentRoot(
+                    projectRoot,
+                    project != null ? project.AgentRootRelativePath : ".");
+            }
+            catch (System.Exception e)
+            {
+                error = e.Message;
+                return projectRoot;
+            }
+        }
 
         private static void ToggleTool(string toolId, bool enabled)
         {
@@ -456,6 +628,7 @@ namespace Yoji.U3DAILinker.Settings
                 }
                 RefreshExpectedHashes(_registry, _project != null ? _project.Channel : LinkerChannel.Stable, _devSha);
                 RefreshInstalledSnapshot(_registry, new UnityInstalledPackageProbe());
+                MarkAgentSkillsDirty();
                 Debug.Log("[U3DAILinker] Registry refreshed: " + _registry.Entries.Count + " entries.");
             }
             else
@@ -504,14 +677,25 @@ namespace Yoji.U3DAILinker.Settings
             try
             {
                 _operationState = OperationState.Running;
+                var agentRoot = ResolveAgentRootOrFallback(projectRoot, _project, out var agentRootError);
+                if (!string.IsNullOrEmpty(agentRootError))
+                {
+                    _operationState = OperationState.Failed;
+                    Debug.LogError("[U3DAILinker] Sync Agent Skills failed: invalid AgentRootRelativePath: " + agentRootError);
+                    return false;
+                }
+
                 var targets = AgentPackageSourceResolver.Resolve(
                     _registry,
                     _project.EnabledToolIds,
-                    new UnityResolvedPackagePathProvider());
+                    new UnityResolvedPackagePathProvider(),
+                    _project.DisabledSkillIds);
                 var result = new AgentSyncOrchestrator(JunctionManagerFactory.CreateDefault()).Sync(
                     projectRoot,
                     targets,
-                    NewOperationId());
+                    NewOperationId(),
+                    agentRoot,
+                    _project.DisabledSkillIds);
                 if (!result.Success)
                 {
                     _operationState = OperationState.Failed;
@@ -756,6 +940,8 @@ namespace Yoji.U3DAILinker.Settings
             sb.AppendLine("ProviderPath: " + ProviderPath);
             sb.AppendLine("Channel: " + (project != null ? project.Channel.ToString() : "-"));
             sb.AppendLine("EnabledToolIds: " + (project != null ? string.Join(",", project.EnabledToolIds) : "-"));
+            sb.AppendLine("AgentRootRelativePath: " + (project != null && !string.IsNullOrEmpty(project.AgentRootRelativePath) ? project.AgentRootRelativePath : "."));
+            sb.AppendLine("DisabledSkillIds: " + (project != null && project.DisabledSkillIds != null && project.DisabledSkillIds.Count > 0 ? string.Join(",", project.DisabledSkillIds) : "-"));
             sb.AppendLine("LocalRepoRootSet: " + (user != null && !string.IsNullOrEmpty(user.LocalRepoRoot) ? "yes" : "no"));
             sb.AppendLine("RegistrySource: " + registrySource);
             sb.AppendLine("RegistryEntries: " + (registry != null ? registry.Entries.Count.ToString() : "-"));
@@ -767,7 +953,7 @@ namespace Yoji.U3DAILinker.Settings
             sb.AppendLine("Ports:");
             sb.AppendLine(LoadPortsSummary(projectRoot));
             sb.AppendLine();
-            AppendAgentSkillsDiagnostics(sb, projectRoot, packageRoot);
+            AppendAgentSkillsDiagnostics(sb, projectRoot, packageRoot, project);
             sb.AppendLine();
 
             if (registry == null)
@@ -804,7 +990,8 @@ namespace Yoji.U3DAILinker.Settings
         private static void AppendAgentSkillsDiagnostics(
             StringBuilder sb,
             string projectRoot,
-            string packageRoot)
+            string packageRoot,
+            U3DAILinkerSettings project)
         {
             if (string.IsNullOrEmpty(projectRoot) || string.IsNullOrEmpty(packageRoot))
             {
@@ -814,7 +1001,18 @@ namespace Yoji.U3DAILinker.Settings
 
             try
             {
-                var rows = AgentSkillStateModel.Build(projectRoot, packageRoot, JunctionManagerFactory.CreateDefault());
+                var agentRoot = ResolveAgentRootOrFallback(projectRoot, project, out var agentRootError);
+                if (!string.IsNullOrEmpty(agentRootError))
+                    sb.AppendLine("AgentRoot: invalid (" + agentRootError + "), fallback=" + agentRoot);
+                else
+                    sb.AppendLine("AgentRoot: " + agentRoot);
+
+                var rows = AgentSkillStateModel.Build(
+                    projectRoot,
+                    packageRoot,
+                    JunctionManagerFactory.CreateDefault(),
+                    agentRoot,
+                    project != null ? project.DisabledSkillIds : null);
                 sb.AppendLine("Agent Skills:");
                 foreach (var row in rows)
                 {
@@ -1088,5 +1286,9 @@ namespace Yoji.U3DAILinker.Settings
                 return Path.Combine(ProjectRoot, "Packages", U3DAILinkerPackage.PackageName);
             }
         }
+
+        private static string PackageVersion
+            => UnityEditor.PackageManager.PackageInfo.FindForAssembly(
+                   typeof(U3DAILinkerPackage).Assembly)?.version ?? "-";
     }
 }

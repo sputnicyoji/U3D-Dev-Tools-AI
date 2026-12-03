@@ -1,10 +1,10 @@
 # 手动端到端验证 Checklist
 
-单元测试位于 `Packages/com.sputnicyoji.u3d-dev-tools-ai/Tests/Editor/`（73 条 EditMode 测试）。以下步骤验证 HTTP 服务在真实 Editor 中跑通。
+单元测试位于 `Packages/com.sputnicyoji.u3d-dev-tools-ai/Tests/Editor/`。以下步骤验证 HTTP 服务在真实 Editor 中跑通。
 
 ## 前置
 
-1. Unity Hub 打开工程：`C:\Example\U3D-Dev-Tools-AI\TestProjects\editor-debug`（或任意装了本包的工程），Unity 6000.3.16f1
+1. Unity Hub 打开工程：`<repo-root>/TestProjects/editor-debug`（或任意装了本包的工程），Unity 6000.3.16f1
 2. 等编译完成（首次会编译 `com.sputnicyoji.u3d-dev-tools-ai` 包）
 3. 看 Console 出现：`[EditorDebugMCP] 服务已启动，监听 http://127.0.0.1:21891/`
 
@@ -17,7 +17,7 @@
 
 ```bash
 cd Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/skills/unity-editor-debug-mcp
-python client.py ping
+python client.py --project <repo-root>/TestProjects/editor-debug ping
 ```
 
 预期：
@@ -26,7 +26,7 @@ python client.py ping
   "ok": true,
   "result": {
     "service": "EditorDebugMCP",
-    "version": "0.1.0",
+    "version": "0.1.5",
     "port": 21891,
     "unityVersion": "6000.3.16f1",
     "projectName": "editor-debug"

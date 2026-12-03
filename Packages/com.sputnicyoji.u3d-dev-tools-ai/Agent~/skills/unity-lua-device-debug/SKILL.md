@@ -8,6 +8,7 @@ description: Inspect Unity Lua runtime diagnostics through registered commands. 
 Use this skill for project-registered Lua diagnostics.
 It exposes command transport only.
 It does not provide arbitrary Lua eval.
+Pure-C# projects without `ILuaDeviceDebugHost` should skip this skill immediately (and can disable `unity-lua-device-debug` in `Project Settings > U3D Dev Tools AI`).
 
 ## Operational loop
 
@@ -43,7 +44,7 @@ When automatic discovery has a project/PID scope (explicit or inferred from cwd)
 
 ## Fallback
 
-If `commands` is empty or ping reports no host, state that the target project must register `ILuaDeviceDebugHost`.
+If `commands` is empty or `ping` reports no `ILuaDeviceDebugHost`, stop immediately instead of probing further: pure-C# projects without `ILuaDeviceDebugHost` should skip this skill (and can disable `unity-lua-device-debug` in `Project Settings > U3D Dev Tools AI`).
 Do not invent Lua commands.
 
 ## References

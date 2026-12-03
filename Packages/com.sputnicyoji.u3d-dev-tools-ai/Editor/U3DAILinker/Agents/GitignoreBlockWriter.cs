@@ -20,6 +20,14 @@ namespace Yoji.U3DAILinker.Agents
 
         /// <summary>Creates/updates the block to ignore exactly the given managed skill paths.</summary>
         public static BlockWriteResult Sync(string filePath, IReadOnlyList<string> managedSkillPaths)
+            => Sync(filePath, managedSkillPaths, InfraLine, includeInfraWithoutSkills: false);
+
+        /// <summary>Creates/updates the block with an optional custom infra ignore line.</summary>
+        public static BlockWriteResult Sync(
+            string filePath,
+            IReadOnlyList<string> managedSkillPaths,
+            string infraLine,
+            bool includeInfraWithoutSkills = false)
         {
             if (managedSkillPaths == null) throw new ArgumentNullException(nameof(managedSkillPaths));
 
@@ -30,7 +38,7 @@ namespace Yoji.U3DAILinker.Agents
             if (!TryLocate(existing, out var locate))
                 return BlockWriteResult.Conflict(locate.Error);
 
-            var ignoreLines = BuildIgnoreLines(managedSkillPaths);
+            var ignoreLines = BuildIgnoreLines(managedSkillPaths, infraLine, includeInfraWithoutSkills);
             return Rewrite(filePath, existing, locate, ignoreLines);
         }
 
@@ -65,7 +73,10 @@ namespace Yoji.U3DAILinker.Agents
             return Rewrite(filePath, existing, locate, ignoreLines);
         }
 
-        private static List<string> BuildIgnoreLines(IReadOnlyList<string> managedSkillPaths)
+        private static List<string> BuildIgnoreLines(
+            IReadOnlyList<string> managedSkillPaths,
+            string infraLine,
+            bool includeInfraWithoutSkills)
         {
             var skillLines = managedSkillPaths
                 .Select(NormalizeLine)
@@ -73,10 +84,18 @@ namespace Yoji.U3DAILinker.Agents
                 .OrderBy(s => s, StringComparer.Ordinal)
                 .ToList();
 
-            if (skillLines.Count == 0)
+            var hasInfra = !string.IsNullOrWhiteSpace(infraLine);
+            if (skillLines.Count == 0 && !(includeInfraWithoutSkills && hasInfra))
                 return new List<string>();
 
-            var lines = new List<string> { InfraLine };
+            var lines = new List<string>();
+            if (hasInfra)
+            {
+                var normalizedInfra = NormalizeLine(infraLine);
+                if (!normalizedInfra.EndsWith("/", StringComparison.Ordinal))
+                    normalizedInfra += "/";
+                lines.Add(normalizedInfra);
+            }
             lines.AddRange(skillLines);
             return lines;
         }

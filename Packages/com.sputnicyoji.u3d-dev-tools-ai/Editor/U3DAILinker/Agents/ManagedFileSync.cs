@@ -31,11 +31,14 @@ namespace Yoji.U3DAILinker.Agents
                 return false;
             }
 
-            var claudeWrite = ManagedBlockWriter.Write(claudePath, claudeMerge.Body);
-            if (claudeWrite.IsConflict)
+            if (!IsAgentsImportStub(claudePath))
             {
-                error = FileName(claudePath) + ": " + claudeWrite.Message;
-                return false;
+                var claudeWrite = ManagedBlockWriter.Write(claudePath, claudeMerge.Body);
+                if (claudeWrite.IsConflict)
+                {
+                    error = FileName(claudePath) + ": " + claudeWrite.Message;
+                    return false;
+                }
             }
 
             var agentsWrite = ManagedBlockWriter.Write(agentsPath, agentsMerge.Body);
@@ -48,6 +51,10 @@ namespace Yoji.U3DAILinker.Agents
             error = null;
             return true;
         }
+
+        private static bool IsAgentsImportStub(string path)
+            => File.Exists(path)
+               && string.Equals(File.ReadAllText(path).Trim(), "@AGENTS.md", System.StringComparison.Ordinal);
 
         private static string FileName(string path) => Path.GetFileName(path);
     }

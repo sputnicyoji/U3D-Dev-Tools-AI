@@ -20,14 +20,18 @@ namespace Yoji.U3DAILinker.Settings
         public LinkerChannel Channel = LinkerChannel.Stable;
         public List<string> EnabledToolIds = new List<string>();
         public List<DesiredVersion> DesiredVersions = new List<DesiredVersion>();
+        public string AgentRootRelativePath = ".";
+        public List<string> DisabledSkillIds = new List<string>();
 
-        // Windows 盘符绝对路径 (E:\ 或 E:/) 或 file: 前缀或 Unix 绝对路径 (/...)。
+        // Windows 盘符绝对路径 (E:\ 或 E:/) 或 file: 前缀或 Unix/UNC 绝对路径 (/... 或 \...)。
         private static readonly Regex AbsolutePathPattern =
-            new Regex(@"^([a-zA-Z]:[\\/]|file:|/)", RegexOptions.Compiled);
+            new Regex(@"^([a-zA-Z]:[\\/]|file:|[/\\])", RegexOptions.Compiled);
 
         /// 任一 revision 看起来像本机绝对路径/ file: 路径,即视为污染。
         public bool ContainsAbsolutePath()
         {
+            if (LooksAbsolute(AgentRootRelativePath))
+                return true;
             foreach (var dv in DesiredVersions)
             {
                 if (dv != null && LooksAbsolute(dv.Revision))
@@ -36,9 +40,33 @@ namespace Yoji.U3DAILinker.Settings
             return false;
         }
 
+        public static bool IsInvalidAgentRootRelativePath(string value, out string reason)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                reason = null;
+                return false;
+            }
+
+            var trimmed = value.Trim();
+            if (LooksAbsolute(trimmed) || trimmed.IndexOf(':') >= 0)
+            {
+                reason = "AgentRootRelativePath must be a relative path (no absolute prefix or ':').";
+                return true;
+            }
+
+            reason = null;
+            return false;
+        }
+
         /// 校验 ProjectSettings 不变量:不得出现绝对路径。失败时 error 给出违例 toolId。
         public bool Validate(out string error)
         {
+            if (IsInvalidAgentRootRelativePath(AgentRootRelativePath, out var agentRootReason))
+            {
+                error = "AgentRootRelativePath is invalid: " + agentRootReason;
+                return false;
+            }
             foreach (var dv in DesiredVersions)
             {
                 if (dv != null && LooksAbsolute(dv.Revision))
@@ -55,7 +83,7 @@ namespace Yoji.U3DAILinker.Settings
 
         private static bool LooksAbsolute(string value)
         {
-            return !string.IsNullOrEmpty(value) && AbsolutePathPattern.IsMatch(value);
+            return !string.IsNullOrWhiteSpace(value) && AbsolutePathPattern.IsMatch(value.Trim());
         }
     }
 }

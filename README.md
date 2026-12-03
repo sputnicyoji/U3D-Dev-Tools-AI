@@ -140,8 +140,9 @@ Edit > Project Settings > U3D Dev Tools AI
 The linker manages:
 
 - stable/dev registry inspection
-- agent skill sync
-- Windows junction repair for `.claude/skills` and `.agents/skills`
+- agent skill sync with per-skill enable/disable toggles
+- configurable `Agent Root (relative)` (`AgentRootRelativePath`, e.g. `..` when Unity lives inside a repo subdirectory such as `client/`)
+- Windows junction repair and POSIX symlink sync for `.claude/skills` and `.agents/skills`
 - managed fragments for Claude Code and Codex
 
 ### Updating agent skills
@@ -155,10 +156,11 @@ Update flow:
 1. Update the UPM Git URL or package revision in `Packages/manifest.json`.
 2. Let Unity resolve the package.
 3. Open `Edit > Project Settings > U3D Dev Tools AI`.
-4. Press `Sync Agent Skills`.
-5. The linker copies skills to `.u3d-ai-linker/skills` and repairs junctions into `.claude/skills` and `.agents/skills`.
+4. Optionally adjust `Agent Root (relative)` or toggle individual skills on/off.
+5. Press `Sync Agent Skills`.
+6. The linker copies enabled skills to `.u3d-ai-linker/skills` and repairs links into `.claude/skills` and `.agents/skills` (removing links and synced copies for disabled skills).
 
-The Settings panel reports each skill as `Synced`, `Stale`, `Missing`, `Conflict`, or `Source Missing`.
+The Settings panel reports each skill as `Synced`, `Stale`, `Missing`, `Conflict`, `Source Missing`, or `Disabled`.
 
 ## Repository layout
 
@@ -178,21 +180,17 @@ tools/run-editmode.ps1
 
 ## Validation
 
-Run syntax checks after editing scripts or registry files:
+Run repository verification and release checks after editing scripts, skills, or registry files:
 
 ```powershell
-python -m py_compile Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/skills/test-runner-mcp/client.py
-python -m py_compile Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/skills/unity-editor-debug-mcp/client.py
-python -m py_compile Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/skills/unity-lua-device-debug/client.py
-python -m py_compile Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/skills/unity-ui-observe/client.py
-python -m json.tool Registry/stable.json
-python -m json.tool Registry/dev.json
-python tools/test-single-package-layout.py
+python tools/verify-repo.py
+pwsh -NoProfile -File tools/check-u3d-linker-stable.ps1
 ```
 
-Run EditMode tests with an installed Unity Editor:
+Run EditMode (and PlayMode via `tools/run-playmode.ps1`) tests with an installed Unity Editor:
 
 ```powershell
+pwsh -File tools/run-editmode.ps1 -Project editor-core -Unity <path-to-Unity.exe>
 pwsh -File tools/run-editmode.ps1 -Project test-runner -Unity <path-to-Unity.exe>
 pwsh -File tools/run-editmode.ps1 -Project editor-debug -Unity <path-to-Unity.exe>
 pwsh -File tools/run-editmode.ps1 -Project lua-device-debug -Unity <path-to-Unity.exe>

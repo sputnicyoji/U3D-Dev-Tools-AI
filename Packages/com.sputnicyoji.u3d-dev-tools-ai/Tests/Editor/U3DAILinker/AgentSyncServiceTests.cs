@@ -214,6 +214,27 @@ namespace Yoji.U3DAILinker.Tests
             Assert.AreEqual("staging", result.FailureStage);
         }
 
+        [Test] public void Sync_IgnoresPycacheAndMetaFilesInSourceDir()
+        {
+            var pycacheDir = Path.Combine(m_SourceDir, "scripts", "__pycache__");
+            Directory.CreateDirectory(pycacheDir);
+            File.WriteAllText(Path.Combine(pycacheDir, "run.cpython-313.pyc"), "bytecode");
+            File.WriteAllText(Path.Combine(m_SourceDir, "SKILL.md.meta"), "guid: abc");
+            File.WriteAllText(Path.Combine(m_SourceDir, "scripts", "extra.pyo"), "pyo");
+
+            var result = new AgentSyncService(m_Junctions).Sync(Request());
+
+            Assert.IsTrue(result.Success, result.Message);
+            Assert.IsTrue(File.Exists(Path.Combine(ToolDir(), "SKILL.md")));
+            Assert.IsTrue(File.Exists(Path.Combine(ToolDir(), "scripts", "run.py")));
+            Assert.IsFalse(Directory.Exists(Path.Combine(ToolDir(), "scripts", "__pycache__")));
+            Assert.IsFalse(File.Exists(Path.Combine(ToolDir(), "SKILL.md.meta")));
+            Assert.IsFalse(File.Exists(Path.Combine(ToolDir(), "scripts", "extra.pyo")));
+            var owner = OwnershipFile.Read(ToolDir());
+            Assert.IsNotNull(owner);
+            Assert.AreEqual(ContentHash.OfDirectory(ToolDir()), owner.ContentHash);
+        }
+
         /// 每次 Create 都抛，用于模拟 junction 阶段失败触发回滚。
         private sealed class ThrowingJunctionManager : IJunctionManager
         {

@@ -23,17 +23,19 @@ Internal modules:
 - Prefer placeholders such as `<repo-root>` and `<project-root>` in docs.
 - Keep `Registry/stable.json` and `Packages/com.sputnicyoji.u3d-dev-tools-ai/Registry/stable.json` synchronized.
 - Keep `Registry/dev.json` and `Packages/com.sputnicyoji.u3d-dev-tools-ai/Registry/dev.json` synchronized.
+- Run `python tools/sync-agent-port-resolver.py` whenever `port_resolver.py` changes so all 4 bundled skills stay byte-identical.
 - If a protocol, CLI, or port changes, update the matching `README.md`, `SKILL.md`, and e2e reference script.
 
 ## Validation
 
 ```powershell
-python -m py_compile <script.py>
-python -m json.tool <file.json>
-pwsh -File tools/run-editmode.ps1 -Project <test-runner|editor-debug|lua-device-debug|u3d-ai-linker> -Unity <path-to-Unity.exe>
+python tools/verify-repo.py
+pwsh -File tools/check-u3d-linker-stable.ps1
+pwsh -File tools/run-editmode.ps1 -Project <editor-core|editor-debug|test-runner|lua-device-debug|u3d-ai-linker> -Unity <path-to-Unity.exe>
+pwsh -File tools/run-playmode.ps1 -Project <editor-core|editor-debug|test-runner|lua-device-debug|u3d-ai-linker> -Unity <path-to-Unity.exe>
 ```
 
-`tools/run-editmode.ps1` accepts `-Unity`, `UNITY_EXE`, or `UNITY_EDITOR_PATH`.
+`tools/run-editmode.ps1` and `tools/run-playmode.ps1` accept `-Unity`, `UNITY_EXE`, or `UNITY_EDITOR_PATH`.
 
 ## Package boundaries
 
@@ -49,6 +51,19 @@ pwsh -File tools/run-editmode.ps1 -Project <test-runner|editor-debug|lua-device-
 - Do not put tokens in Unity `manifest.json` examples.
 
 ## Agent skills
+
+### Maintainer skill
+
+- `u3d-dev-tools-maintainer`: repo-tracked maintainer workflow at `.agents/skills/u3d-dev-tools-maintainer/SKILL.md` and `.claude/skills/u3d-dev-tools-maintainer/SKILL.md`.
+
+### Bundled consumer skills
+
+Located under `Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/skills/`:
+
+- `test-runner-mcp`: Unity Test Runner and script recompilation.
+- `unity-editor-debug-mcp`: Unity Editor reflection, console, hierarchy, selection, and profiler inspection.
+- `unity-lua-device-debug`: Lua runtime command inspection and Android ADB forwarding.
+- `unity-ui-observe`: semantic uGUI observation, interaction, wait predicates, viewport control, and scripted world clicks.
 
 ### Issue tracker
 

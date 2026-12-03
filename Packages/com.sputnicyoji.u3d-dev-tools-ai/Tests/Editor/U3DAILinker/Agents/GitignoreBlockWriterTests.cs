@@ -135,5 +135,62 @@ namespace Yoji.U3DAILinker.Tests.Agents
             Assert.AreEqual(BlockWriteResult.Status.Conflict, r.Outcome);
             Assert.AreEqual(corrupt, File.ReadAllText(m_File));
         }
+
+        [Test]
+        public void Sync_CustomInfraLine_WritesSubdirectoryInfraPath()
+        {
+            var r = GitignoreBlockWriter.Sync(
+                m_File,
+                Paths(".claude/skills/test-runner-mcp"),
+                "/client/.u3d-ai-linker/");
+
+            Assert.AreEqual(BlockWriteResult.Status.Written, r.Outcome);
+            var text = Norm(File.ReadAllText(m_File));
+            StringAssert.Contains("/client/.u3d-ai-linker/", text);
+            StringAssert.DoesNotContain("\n/.u3d-ai-linker/\n", text);
+            StringAssert.Contains("/.claude/skills/test-runner-mcp", text);
+        }
+
+        [Test]
+        public void Sync_NullInfraLine_OmitsInfraLine()
+        {
+            var r = GitignoreBlockWriter.Sync(
+                m_File,
+                Paths(".claude/skills/test-runner-mcp"),
+                infraLine: null);
+
+            Assert.AreEqual(BlockWriteResult.Status.Written, r.Outcome);
+            var text = Norm(File.ReadAllText(m_File));
+            StringAssert.DoesNotContain(".u3d-ai-linker", text);
+            StringAssert.Contains("/.claude/skills/test-runner-mcp", text);
+        }
+
+        [Test]
+        public void Sync_EmptySkillsWithIncludeInfraWithoutSkills_WritesOnlyInfraLine()
+        {
+            var r = GitignoreBlockWriter.Sync(
+                m_File,
+                Paths(),
+                GitignoreBlockWriter.InfraLine,
+                includeInfraWithoutSkills: true);
+
+            Assert.AreEqual(BlockWriteResult.Status.Written, r.Outcome);
+            var text = Norm(File.ReadAllText(m_File));
+            StringAssert.Contains("/.u3d-ai-linker/", text);
+        }
+
+        [Test]
+        public void Sync_EmptySkillsDefault_RemovesExistingBlock()
+        {
+            File.WriteAllText(m_File, "Library/\n");
+            GitignoreBlockWriter.Sync(m_File, Paths(".claude/skills/skill-a"), "/client/.u3d-ai-linker/");
+
+            var r = GitignoreBlockWriter.Sync(m_File, Paths(), "/client/.u3d-ai-linker/");
+
+            Assert.AreEqual(BlockWriteResult.Status.Written, r.Outcome);
+            var text = Norm(File.ReadAllText(m_File));
+            StringAssert.DoesNotContain("# >>> u3d-ai-linker >>>", text);
+            StringAssert.DoesNotContain("/client/.u3d-ai-linker/", text);
+        }
     }
 }
