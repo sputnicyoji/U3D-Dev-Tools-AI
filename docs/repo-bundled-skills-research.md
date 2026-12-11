@@ -50,7 +50,7 @@ Status: Research
 ### C1. 子目录 Unity 工程（`<consumer-repo>/client`）路径错位：CLI 通、Linker 盲
 
 - **Python CLI 已支持嵌套布局**：`port_resolver.py:219-258`（4 个技能共用同字节实现）在 `_resolve_project_root` 中会先沿 `[cwd, *cwd.parents]` 查找，未命中时再向下探测直接子目录（`lines 233-258`），因此从 `<consumer-repo>` 根目录执行 CLI 能自动发现 `<consumer-repo>/client/.u3d-ai-linker/ports.json`。
-- **C# `U3DAILinker` 仍写死 `Application.dataPath/..`**：`U3DAILinkerProjectPaths.cs:8-9`、`U3DAILinkerSettingsProvider.cs:1077-1078` 与 `U3DAILinkerBootstrap.cs:84,99-100` 均将 `ProjectRoot` 硬编码为 Unity 工程目录（`<project-root>`），`U3DAILinkerSettings.cs:18-23` 至今**没有实现**此前 `docs/uda-enhancement-research.md:95-98,158` 提出的 `AgentRootRelativePath`。
+- **C# `U3DAILinker` 仍写死 `Application.dataPath/..`**：`U3DAILinkerProjectPaths.cs:8-9`、`U3DAILinkerSettingsProvider.cs:1077-1078` 与 `U3DAILinkerBootstrap.cs:84,99-100` 均将 `ProjectRoot` 硬编码为 Unity 工程目录（`<project-root>`），`U3DAILinkerSettings.cs:18-23` 至今**没有实现**此前 2026-12-02 目标工程调研提出的 `AgentRootRelativePath`（该项已在 v0.2.28 实现，见 `docs/consumer-tool-gap-review.md`）。
 - **实际后果**：
   1. 在 `<consumer-repo>/client/` 形态工程中，`U3DAILinker` 把 `.claude/skills/*`、`.agents/skills/*`、`AGENTS.md`、`CLAUDE.md` 和根锚定规则（`/.u3d-ai-linker/` 等）全部生成在 `<consumer-repo>/client/` 内部，而 `<consumer-repo>/AGENTS.md` 与 `<consumer-repo>/.claude/skills/` 完全不可见。
   2. 在全新克隆或协作者机器上，若 Agent 从 `<consumer-repo>` 根启动，既扫不到 `client/.claude/skills` 与 `client/.agents/skills`，也不会自动加载 `client/AGENTS.md`；本机之所以常能“跑通”，只是因为曾经手动运行过 `install.ps1:11-26`，在 `<user-home>/.agents/skills` 与 `<user-home>/.claude/skills` 放置了**无版本、不随 `U3DAILinker` 自动更新**的静态全局副本，掩盖了项目级分发断层（且容易与包内版本产生字节漂移）。
