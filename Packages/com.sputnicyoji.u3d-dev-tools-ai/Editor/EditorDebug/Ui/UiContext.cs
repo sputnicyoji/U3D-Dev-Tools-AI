@@ -11,9 +11,13 @@ namespace Yoji.EditorDebug.Ui
     /// 一次观测请求的共享状态：屏幕尺寸、命中器、语义 id 缓存与坐标换算。只在主线程构造与使用。
     internal sealed class UiContext
     {
-        // TMP 不是本包依赖（2022 在 com.unity.textmeshpro，Unity 6 并入 ugui）；只读 text 一个属性，按名取一次。
-        private static readonly Type s_TmpTextType = Type.GetType("TMPro.TMP_Text, Unity.TextMeshPro");
-        private static readonly PropertyInfo s_TmpTextProperty = s_TmpTextType != null ? s_TmpTextType.GetProperty("text") : null;
+        // TMP 不是本包依赖（2022 在 com.unity.textmeshpro，Unity 6 并入 ugui）；只经反射按需读取。
+        private static readonly Type s_TmpTextType = FindOptionalType("TMPro.TMP_Text", "Unity.TextMeshPro", "UnityEngine.UI");
+        private static readonly PropertyInfo s_TmpTextProperty = s_TmpTextType != null ? s_TmpTextType.GetProperty("text", BindingFlags.Instance | BindingFlags.Public) : null;
+        private static readonly PropertyInfo s_TmpOverflowProperty = s_TmpTextType != null ? s_TmpTextType.GetProperty("isTextOverflowing", BindingFlags.Instance | BindingFlags.Public) : null;
+        private static readonly PropertyInfo s_TmpFontSizeProperty = s_TmpTextType != null ? s_TmpTextType.GetProperty("fontSize", BindingFlags.Instance | BindingFlags.Public) : null;
+        private static readonly Type s_TmpInputType = FindOptionalType("TMPro.TMP_InputField", "Unity.TextMeshPro", "UnityEngine.UI");
+        private static readonly PropertyInfo s_TmpInputTextProperty = s_TmpInputType != null ? s_TmpInputType.GetProperty("text", BindingFlags.Instance | BindingFlags.Public) : null;
 
         private static readonly List<CanvasGroup> s_Groups = new List<CanvasGroup>();
         private static readonly List<int> s_ChainA = new List<int>();
@@ -110,10 +114,34 @@ namespace Yoji.EditorDebug.Ui
 
         /// RectTransform 的屏幕包围矩形，Unity 屏幕坐标（左下原点）。
         public Rect ScreenRect(RectTransform rt)
+            => ScreenRectWithPadding(rt, Vector4.zero);
+
+        /// 带 RectMask2D padding (x=left, y=bottom, z=right, w=top) 的屏幕包围矩形（左下原点）。
+        public Rect ScreenRectWithPadding(RectTransform rt, Vector4 padding)
         {
             var canvas = rt.GetComponentInParent<Canvas>();
             var camera = canvas != null ? EventCamera(canvas) : null;
-            rt.GetWorldCorners(m_Corners);
+            if (padding == Vector4.zero)
+            {
+                rt.GetWorldCorners(m_Corners);
+            }
+            else
+            {
+                var r = rt.rect;
+                float xMin = r.xMin + padding.x;
+                float yMin = r.yMin + padding.y;
+                float xMax = r.xMax - padding.z;
+                float yMax = r.yMax - padding.w;
+                if (xMax <= xMin || yMax <= yMin)
+                {
+                    Vector2 c = RectTransformUtility.WorldToScreenPoint(camera, rt.TransformPoint(r.center));
+                    return new Rect(c.x, c.y, 0f, 0f);
+                }
+                m_Corners[0] = rt.TransformPoint(new Vector3(xMin, yMin, 0f));
+                m_Corners[1] = rt.TransformPoint(new Vector3(xMin, yMax, 0f));
+                m_Corners[2] = rt.TransformPoint(new Vector3(xMax, yMax, 0f));
+                m_Corners[3] = rt.TransformPoint(new Vector3(xMax, yMin, 0f));
+            }
             Vector2 min = RectTransformUtility.WorldToScreenPoint(camera, m_Corners[0]);
             Vector2 max = min;
             for (int i = 1; i < 4; i++)
@@ -123,6 +151,48 @@ namespace Yoji.EditorDebug.Ui
                 max = Vector2.Max(max, p);
             }
             return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+        }
+
+        /// 计算祖先 RectMask2D / Mask 对节点的屏幕裁剪交集（左下原点）；无遮罩返回 false。
+        public bool TryGetClipRect(Transform t, out Rect clipScreen)
+        {
+            clipScreen = default;
+            if (t == null)
+                return false;
+            if (t.TryGetComponent<MaskableGraphic>(out var maskable) && !maskable.maskable)
+                return false;
+            if (t.TryGetComponent<Canvas>(out var ownCanvas) && ownCanvas.overrideSorting)
+                return false;
+
+            bool hasMask = false;
+            for (var p = t.parent; p != null; p = p.parent)
+            {
+                if (p.TryGetComponent<RectMask2D>(out var rectMask) && rectMask.isActiveAndEnabled)
+                    IntersectMask(ref clipScreen, ref hasMask, ScreenRectWithPadding(rectMask.rectTransform, rectMask.padding));
+                if (p.TryGetComponent<Mask>(out var mask) && mask.isActiveAndEnabled && mask.MaskEnabled())
+                    IntersectMask(ref clipScreen, ref hasMask, ScreenRect(mask.rectTransform));
+
+                if (p.TryGetComponent<Canvas>(out var canvas) && (canvas.isRootCanvas || canvas.overrideSorting))
+                    break;
+            }
+            return hasMask;
+        }
+
+        private static void IntersectMask(ref Rect clip, ref bool hasMask, Rect next)
+        {
+            if (!hasMask)
+            {
+                clip = next;
+                hasMask = true;
+                return;
+            }
+            float xMin = Mathf.Max(clip.xMin, next.xMin);
+            float yMin = Mathf.Max(clip.yMin, next.yMin);
+            float xMax = Mathf.Min(clip.xMax, next.xMax);
+            float yMax = Mathf.Min(clip.yMax, next.yMax);
+            clip = xMax <= xMin || yMax <= yMin
+                ? new Rect(next.center.x, next.center.y, 0f, 0f)
+                : Rect.MinMaxRect(xMin, yMin, xMax, yMax);
         }
 
         /// 输出坐标统一为左上原点整数像素，与截图一致。
@@ -209,6 +279,94 @@ namespace Yoji.EditorDebug.Ui
                 return text.text;
             if (s_TmpTextProperty != null && s_TmpTextType.IsInstanceOfType(graphic))
                 return s_TmpTextProperty.GetValue(graphic) as string;
+            return null;
+        }
+
+        public static bool IsTextOverflowing(Graphic graphic)
+        {
+            if (graphic == null || !graphic.isActiveAndEnabled)
+                return false;
+            if (s_TmpOverflowProperty != null && s_TmpTextType.IsInstanceOfType(graphic))
+                return s_TmpOverflowProperty.GetValue(graphic) is bool overflowing && overflowing;
+            if (graphic is Text uiText)
+            {
+                if (string.IsNullOrEmpty(uiText.text) || uiText.font == null)
+                    return false;
+                var size = uiText.rectTransform.rect.size;
+                if (size.x <= 0.5f || size.y <= 0.5f)
+                    return true;
+                if (uiText.preferredHeight > size.y + 0.5f)
+                    return true;
+                if (uiText.horizontalOverflow == HorizontalWrapMode.Overflow && uiText.preferredWidth > size.x + 0.5f)
+                    return true;
+            }
+            return false;
+        }
+
+        public static float? FontSizeOf(Graphic graphic)
+        {
+            if (graphic == null)
+                return null;
+            if (graphic is Text uiText)
+                return uiText.fontSize;
+            if (s_TmpFontSizeProperty != null && s_TmpTextType.IsInstanceOfType(graphic)
+                && s_TmpFontSizeProperty.GetValue(graphic) is float fontSize)
+                return (float)Math.Round(fontSize, 2);
+            return null;
+        }
+
+        public static JToken ValueOf(Transform t, int maxChars = 80)
+        {
+            if (t == null)
+                return null;
+            if (t.TryGetComponent<Toggle>(out var toggle))
+                return toggle.isOn;
+            if (t.TryGetComponent<Slider>(out var slider))
+                return Math.Round((double)slider.value, 4);
+            if (t.TryGetComponent<Scrollbar>(out var scrollbar))
+                return Math.Round((double)scrollbar.value, 4);
+            if (t.TryGetComponent<ScrollRect>(out var scrollRect) && scrollRect.content != null)
+            {
+                var pos = scrollRect.normalizedPosition;
+                return new JObject
+                {
+                    ["x"] = Math.Round((double)pos.x, 4),
+                    ["y"] = Math.Round((double)pos.y, 4),
+                };
+            }
+            if (t.TryGetComponent<InputField>(out var inputField))
+                return BoundString(inputField.text, maxChars);
+            if (s_TmpInputTextProperty != null)
+            {
+                foreach (var comp in t.GetComponents<Component>())
+                {
+                    if (comp != null && s_TmpInputType.IsInstanceOfType(comp))
+                        return BoundString(s_TmpInputTextProperty.GetValue(comp) as string, maxChars);
+                }
+            }
+            return null;
+        }
+
+        private static string BoundString(string value, int maxChars)
+        {
+            var text = value ?? string.Empty;
+            return text.Length > maxChars ? text.Substring(0, maxChars) : text;
+        }
+
+        private static Type FindOptionalType(string fullName, params string[] assemblyNames)
+        {
+            foreach (var asm in assemblyNames)
+            {
+                var found = Type.GetType(fullName + ", " + asm);
+                if (found != null)
+                    return found;
+            }
+            foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                var found = loaded.GetType(fullName, false);
+                if (found != null)
+                    return found;
+            }
             return null;
         }
 

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Headless Unity batchmode EditMode test runner for the U3D-Dev-Tools-AI TestProjects.
+"""Unity batchmode EditMode / PlayMode test runner for the U3D-Dev-Tools-AI TestProjects.
 
-Launches Unity in batchmode (-runTests -testPlatform EditMode), waits for it to exit, then parses
+Launches Unity in batchmode (-runTests -testPlatform <mode>), waits for it to exit, then parses
 the NUnit3 result XML and reports pass/fail counts. If the result XML is missing it tells a
 licensing failure apart from a compile failure by scanning the log.
 
   python tools/run-editmode.py --project test-runner
+  python tools/run-editmode.py --project editor-debug --mode PlayMode
   python tools/run-editmode.py --project editor-core --editor-version 6000.3.13f1
 
 --project       test-runner | editor-core | editor-debug | lua-device-debug | u3d-ai-linker
@@ -16,14 +17,17 @@ licensing failure apart from a compile failure by scanning the log.
                 Run with this Editor version instead of the one in ProjectVersion.txt. ProjectVersion.txt is
                 set to it for the run; every ProjectSettings file is restored afterwards (an Editor upgrade
                 rewrites ProjectSettings.asset), so the worktree stays clean.
+--mode          EditMode (default) or PlayMode. PlayMode runs without -nographics, so GameView resolution
+                presets and GraphicRaycaster tests get real screen dimensions.
+--test-filter   passed to Unity as -testFilter (test names separated by ';', or a regex).
 
 Notes:
 - -runTests quits the Editor by itself; -quit is never passed with it.
 - A stale Temp/UnityLockfile is removed first, only when no Unity process holds it. Library is never touched.
-- Results go to <project>/TestResults/editmode-<stamp>.xml and .log.
+- Results go to <project>/TestResults/<editmode|playmode>-<stamp>.xml and .log.
 
-Exit codes: 0 all green, 2 test failures, 3 setup error or no result XML (likely compile failure),
-4 timeout, 5 Unity licensing failure.
+Exit codes: 0 all green, 2 test failures or no test ran, 3 setup error or no result XML (likely compile
+failure), 4 timeout, 5 Unity licensing failure.
 """
 from __future__ import annotations
 
@@ -47,6 +51,8 @@ EDITOR_LAYOUTS = ["Editor/Unity.exe", "Editor/Unity.cmd", "Unity.app/Contents/Ma
 LICENSE_FAILURE = re.compile(r"Licensing::.*(Timed-out|aborting)|LicensingClient.*aborting", re.IGNORECASE)
 UPM_PATH_BUG = re.compile(r'The "path" argument must be of type string\. Received undefined', re.IGNORECASE)
 COMPILE_ERROR = re.compile(r"error CS|Compilation failed|: error|is not a valid Unity version", re.IGNORECASE)
+LICENSE_DISCONNECTED = re.compile(r"LicenseClient.*channel disconnected successfully", re.IGNORECASE)
+SHUTDOWN_GRACE_SEC = 10
 
 
 def say(text: str) -> None:
@@ -120,24 +126,55 @@ def remove_stale_lockfile(lock: Path) -> bool:
     return True
 
 
-def run_unity(unity: Path, project: Path, results_xml: Path, log_file: Path, timeout_sec: int) -> int:
-    args = [str(unity), "-batchmode", "-nographics", "-runTests",
+def read_log(log_file: Path) -> str:
+    try:
+        return log_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def wait_for_unity(proc: subprocess.Popen, results_xml: Path, log_file: Path, timeout_sec: int, kill_hung_shutdown: bool) -> bool:
+    """Wait for Unity to exit. Returns False on timeout; a PlayMode run that hangs after writing its results is killed."""
+    deadline = time.monotonic() + timeout_sec
+    shutdown_seen = None
+    while proc.poll() is None:
+        now = time.monotonic()
+        if now >= deadline:
+            say(f"[run-editmode] TIMEOUT after {timeout_sec}s; killing pid {proc.pid}")
+            proc.kill()
+            proc.wait()
+            return False
+        if kill_hung_shutdown and results_xml.exists():
+            if shutdown_seen is None:
+                if LICENSE_DISCONNECTED.search(read_log(log_file)):
+                    shutdown_seen = now
+            elif now - shutdown_seen >= SHUTDOWN_GRACE_SEC:
+                say(f"[run-editmode] Unity hung for {SHUTDOWN_GRACE_SEC}s after its licensing client disconnected; killing pid {proc.pid}")
+                proc.kill()
+                proc.wait()
+                break
+        time.sleep(0.5)
+    return True
+
+
+def run_unity(unity: Path, project: Path, results_xml: Path, log_file: Path, timeout_sec: int, mode: str, test_filter: str) -> int:
+    args = [str(unity), "-batchmode", "-runTests",
             "-projectPath", str(project),
-            "-testPlatform", "EditMode",
+            "-testPlatform", mode,
             "-testResults", str(results_xml),
             "-logFile", str(log_file)]
+    if mode == "EditMode":
+        args.append("-nographics")
+    if test_filter:
+        args += ["-testFilter", test_filter]
     proc = subprocess.Popen(args)
-    try:
-        exit_code = proc.wait(timeout=timeout_sec)
-    except subprocess.TimeoutExpired:
-        say(f"[run-editmode] TIMEOUT after {timeout_sec}s; killing pid {proc.pid}")
-        proc.kill()
-        proc.wait()
+    if not wait_for_unity(proc, results_xml, log_file, timeout_sec, mode == "PlayMode"):
         return 4
+    exit_code = proc.returncode
     say(f"[run-editmode] Unity exited with code {exit_code}")
 
     if not results_xml.exists():
-        log_lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines() if log_file.exists() else []
+        log_lines = read_log(log_file).splitlines()
         license_line = next((line for line in log_lines if LICENSE_FAILURE.search(line)), None)
         if exit_code == 199 or license_line:
             say(f"[run-editmode] LICENSE FAILURE: the Unity licensing client was not available (exit {exit_code}).")
@@ -145,22 +182,30 @@ def run_unity(unity: Path, project: Path, results_xml: Path, log_file: Path, tim
                 say(f"  {license_line}")
             say("[run-editmode] Not a compile failure. Wait for the Unity Hub / licensing client, then rerun.")
             return 5
-        say("[run-editmode] NO result XML -> likely compile failure. Compile errors in log:")
+        errors = [line for line in log_lines if COMPILE_ERROR.search(line)]
+        if errors:
+            say("[run-editmode] NO result XML -> likely compile failure. Compile errors in log:")
+        else:
+            say("[run-editmode] NO result XML and no compile error in the log. Log tail:")
         upm_line = next((line for line in log_lines if UPM_PATH_BUG.search(line)), None)
         if upm_line:
             say("[run-editmode] Package Manager failed before script compilation:")
             say(f"  {upm_line}")
             say("[run-editmode] This is a Unity/UPM startup failure, not a C# compile failure.")
-        for line in [line for line in log_lines if COMPILE_ERROR.search(line)][:40]:
+        for line in errors[:40] or log_lines[-40:]:
             say(f"  {line}")
         return 3
 
     run = ET.parse(results_xml).getroot()
     result = run.get("result", "")
+    total = int(run.get("total", "0"))
     failed = int(run.get("failed", "0"))
     say("")
     say(f"[run-editmode] ===== RESULT: {result} =====")
-    say(f"[run-editmode] total={run.get('total')} passed={run.get('passed')} failed={failed} skipped={run.get('skipped')}")
+    say(f"[run-editmode] total={total} passed={run.get('passed')} failed={failed} skipped={run.get('skipped')}")
+    if total == 0:
+        say("[run-editmode] no test ran (a --test-filter that matches nothing, or no tests for this mode)")
+        return 2
     if failed > 0 or result != "Passed":
         say("[run-editmode] failing tests:")
         for case in run.iter("test-case"):
@@ -175,8 +220,10 @@ def run_unity(unity: Path, project: Path, results_xml: Path, log_file: Path, tim
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run Unity EditMode tests in batchmode for a TestProject.")
+    parser = argparse.ArgumentParser(description="Run Unity EditMode or PlayMode tests in batchmode for a TestProject.")
     parser.add_argument("--project", required=True)
+    parser.add_argument("--mode", choices=["EditMode", "PlayMode"], default="EditMode")
+    parser.add_argument("--test-filter", default="")
     parser.add_argument("--unity", default="")
     parser.add_argument("--editor-version", default="")
     parser.add_argument("--timeout-sec", type=int, default=600)
@@ -192,8 +239,8 @@ def main() -> int:
     results_dir = project / "TestResults"
     results_dir.mkdir(exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    results_xml = results_dir / f"editmode-{stamp}.xml"
-    log_file = results_dir / f"editmode-{stamp}.log"
+    results_xml = results_dir / f"{args.mode.lower()}-{stamp}.xml"
+    log_file = results_dir / f"{args.mode.lower()}-{stamp}.log"
 
     if not remove_stale_lockfile(project / "Temp" / "UnityLockfile"):
         fail(f"[run-editmode] a running Unity holds {project / 'Temp' / 'UnityLockfile'}; close that Editor first.")
@@ -210,10 +257,10 @@ def main() -> int:
         say(f"[run-editmode] version : {args.editor_version} (ProjectSettings restored after the run)")
     say(f"[run-editmode] results : {results_xml}")
     say(f"[run-editmode] log     : {log_file}")
-    say(f"[run-editmode] launching Unity batchmode (timeout {args.timeout_sec}s)...")
+    say(f"[run-editmode] launching Unity batchmode {args.mode} (timeout {args.timeout_sec}s)...")
 
     try:
-        return run_unity(unity, project, results_xml, log_file, args.timeout_sec)
+        return run_unity(unity, project, results_xml, log_file, args.timeout_sec, args.mode, args.test_filter.strip())
     finally:
         restored = 0
         for path, original in snapshot.items():

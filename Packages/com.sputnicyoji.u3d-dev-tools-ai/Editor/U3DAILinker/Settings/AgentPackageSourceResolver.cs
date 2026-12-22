@@ -27,10 +27,22 @@ namespace Yoji.U3DAILinker.Settings
             IReadOnlyCollection<string> enabledToolIds,
             IResolvedPackagePathProvider pathProvider)
         {
+            return Resolve(registry, enabledToolIds, pathProvider, disabledSkillIds: null);
+        }
+
+        public static IReadOnlyList<AgentSyncTarget> Resolve(
+            LinkerRegistry registry,
+            IReadOnlyCollection<string> enabledToolIds,
+            IResolvedPackagePathProvider pathProvider,
+            IReadOnlyCollection<string> disabledSkillIds = null)
+        {
             if (registry == null) throw new ArgumentNullException(nameof(registry));
             if (pathProvider == null) throw new ArgumentNullException(nameof(pathProvider));
 
             var enabled = new HashSet<string>(enabledToolIds ?? Array.Empty<string>(), StringComparer.Ordinal);
+            var disabled = disabledSkillIds != null && disabledSkillIds.Count > 0
+                ? new HashSet<string>(disabledSkillIds, StringComparer.Ordinal)
+                : null;
             var result = new List<AgentSyncTarget>();
 
             foreach (var entry in registry.Entries.OrderBy(e => e.Order).ThenBy(e => e.Id, StringComparer.Ordinal))
@@ -58,6 +70,9 @@ namespace Yoji.U3DAILinker.Settings
                 foreach (var skillDir in skillDirs)
                 {
                     var skillName = Path.GetFileName(skillDir);
+                    if (disabled != null && disabled.Contains(skillName))
+                        continue;
+
                     var syncToolId = skillDirs.Length == 1 ? entry.Id : skillName;
                     result.Add(new AgentSyncTarget
                     {

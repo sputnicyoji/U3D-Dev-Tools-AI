@@ -20,8 +20,8 @@ namespace Yoji.U3DAILinker.Operations
             foreach (var full in files)
             {
                 var rel = Relative(root, full);
-                if (string.Equals(rel, OwnershipFile.FileName, StringComparison.OrdinalIgnoreCase))
-                    continue; // 排除 ownership 文件本身
+                if (ShouldIgnoreRelativePath(rel))
+                    continue;
                 entries.Add((rel, full));
             }
             entries.Sort((a, b) => string.CompareOrdinal(a.rel, b.rel));
@@ -51,7 +51,32 @@ namespace Yoji.U3DAILinker.Operations
             sha.TransformBlock(lenBytes, 0, lenBytes.Length, null, 0);
         }
 
-        private static string Relative(string root, string full)
+        internal static bool ShouldIgnoreRelativePath(string relativePath)
+        {
+            if (string.IsNullOrEmpty(relativePath))
+                return true;
+
+            var normalized = relativePath.Replace('\\', '/').TrimStart('/');
+            if (string.IsNullOrEmpty(normalized))
+                return true;
+
+            if (string.Equals(normalized, OwnershipFile.FileName, StringComparison.Ordinal) ||
+                normalized.EndsWith("/" + OwnershipFile.FileName, StringComparison.Ordinal))
+                return true;
+
+            var segments = normalized.Split('/');
+            foreach (var segment in segments)
+            {
+                if (string.Equals(segment, "__pycache__", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return normalized.EndsWith(".pyc", StringComparison.OrdinalIgnoreCase) ||
+                   normalized.EndsWith(".pyo", StringComparison.OrdinalIgnoreCase) ||
+                   normalized.EndsWith(".meta", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static string Relative(string root, string full)
         {
             var rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             var fileFull = Path.GetFullPath(full);

@@ -87,12 +87,19 @@ def test_no_tracked_python_bytecode_under_agent_assets() -> None:
     assert offenders == [], "tracked bytecode under Agent~: " + ", ".join(offenders)
 
 
+def test_repo_ships_python_scripts_only() -> None:
+    folders = (SKILLS_ROOT.parent, ROOT / "tools")
+    offenders = [str(p.relative_to(ROOT)) for folder in folders for p in sorted(folder.rglob("*")) if p.suffix in (".ps1", ".sh")]
+    assert not offenders, "shell scripts are not shipped, use Python: " + ", ".join(offenders)
+
+
 if __name__ == "__main__":
     for test in [
         test_exact_skill_directories,
         test_each_skill_is_operational_and_project_aware,
         test_reference_files_exist_for_long_protocols,
         test_no_tracked_python_bytecode_under_agent_assets,
+        test_repo_ships_python_scripts_only,
     ]:
         test()
         print("OK", test.__name__)

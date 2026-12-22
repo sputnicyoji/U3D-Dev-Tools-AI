@@ -2,7 +2,7 @@
 """TestRunnerMCP 端到端冒烟。
 
 前提：Unity Editor 已打开目标工程，TestRunnerMCP 服务已启动。
-用法：python run-e2e.py [--project G:/Project] [--port 21890] [--include-recompile] [-v]
+用法：python run-e2e.py [--project <project-root>] [--port 21890] [--include-recompile] [-v]
 """
 from __future__ import annotations
 
@@ -114,7 +114,7 @@ def main(argv):
           bool(st) and st.get("status") == "completed" and st.get("failed") == 1 and st.get("overallResult") == "Failed",
           f"st={st}")
     fails = (st or {}).get("failures") or []
-    check("03b failing test -> failures[0] has name+message (TR-2)",
+    check("03b failing test -> failures[0] has name+message",
           len(fails) >= 1 and FAIL_FIX in (fails[0].get("name") or "") and bool(fails[0].get("message")),
           f"failures={fails}")
 
@@ -134,10 +134,10 @@ def main(argv):
           bool(st) and st.get("status") == "completed" and (st.get("passed") or 0) > 0 and st.get("failed") == 0,
           f"st={st}")
 
-    # TR-3a: 拼错的 testName 命中 0 用例必须判 error（不是假绿 Passed），且晚到的 RunFinished 不得改回。
+    # 拼错的 testName 命中 0 用例必须判 error（不是假绿 Passed），且晚到的 RunFinished 不得改回。
     _, body8, st8 = run_and_wait(base, {"testMode": "EditMode", "testNames": ["Bogus.NoSuch.Test_xyz"]})
     ok8 = bool(st8) and st8.get("status") == "error" and st8.get("overallResult") == "Error"
-    check("08 bogus testName -> status=error (TR-3a)", ok8, f"st={st8}")
+    check("08 bogus testName -> status=error", ok8, f"st={st8}")
     job8 = (body8 or {}).get("jobId")
     if ok8 and job8:
         time.sleep(1)
@@ -145,10 +145,10 @@ def main(argv):
         check("08b error not reverted by late RunFinished",
               st8b.get("status") == "error" and st8b.get("overallResult") == "Error", f"st={st8b}")
 
-    # TR-3b: /list-tests 发现端点
+    # /list-tests 发现端点
     code9, body9 = get(base, "/list-tests?mode=EditMode", timeout=30)
     tests9 = body9.get("tests") or []
-    check("09 /list-tests -> count>0 contains a known test (TR-3b)",
+    check("09 /list-tests -> count>0 contains a known test",
           code9 == 200 and (body9.get("count") or 0) > 0 and any("JobStoreTests" in t for t in tests9),
           f"code={code9} count={body9.get('count')}")
     code9p, body9p = get(base, "/list-tests?mode=PlayMode")

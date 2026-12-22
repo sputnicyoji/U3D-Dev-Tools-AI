@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Text;
 using System.Threading;
@@ -39,6 +41,7 @@ namespace Yoji.EditorDebug
         private static string s_UnityVersion;
         private static string s_ProjectName;
         private static EditorServiceEndpoint s_Endpoint;
+        private static readonly ConcurrentQueue<JObject> s_DeferredQueue = new ConcurrentQueue<JObject>();
         private static double s_NextHeartbeatAt;
         private static double s_NextHeartbeatErrorLogAt;
 
@@ -69,6 +72,8 @@ namespace Yoji.EditorDebug
 
                 s_NextHeartbeatAt = EditorApplication.timeSinceStartup + 10.0;
                 s_NextHeartbeatErrorLogAt = 0.0;
+                EditorApplication.update -= PumpDeferred;
+                EditorApplication.update += PumpDeferred;
                 EditorApplication.update += Heartbeat;
                 Debug.Log("[EditorDebugMCP] 服务已启动，监听 http://127.0.0.1:" + s_Port + "/");
             }
@@ -95,7 +100,9 @@ namespace Yoji.EditorDebug
 
         private static void Stop()
         {
+            EditorApplication.update -= PumpDeferred;
             EditorApplication.update -= Heartbeat;
+            while (s_DeferredQueue.TryDequeue(out _)) { }
 
             if (s_Endpoint != null)
             {
@@ -140,6 +147,7 @@ namespace Yoji.EditorDebug
         private static void Handle(HttpListenerContext ctx)
         {
             JObject envelope;
+            Action afterResponse = null;
             try
             {
                 // Reject any Origin and non-POST on mutating routes (RequestGuard). Content-Type is not checked
@@ -151,28 +159,48 @@ namespace Yoji.EditorDebug
                     throw new UnauthorizedAccessException(rejection);
                 GuardUiWrite(path, ctx.Request.HttpMethod, ctx.Request.ContentType);
                 var body = RequestBodyReader.ReadUtf8(ctx.Request.InputStream, ctx.Request.ContentLength64);
-                var req = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
-                // 只给只读的 /ui/ 端点开 GET 查询参数：跨站 <img> GET 不带 Origin，对 /invoke、/ui/act 开放就能触发调用或点击
+                var req = ParseJsonBody(body);
+                // 只给只读的 /ui/snapshot 与 /ui/hit 开 GET 查询参数：跨站 <img> GET 不带 Origin，对 /invoke、/ui/act 开放就能触发调用或点击
                 if (path == "/ui/snapshot" || path == "/ui/hit")
                     MergeQuery(ctx.Request.QueryString, req);
-                envelope = Route(path, req);
+                envelope = Route(path, ctx.Request.HttpMethod, req, out afterResponse);
             }
             catch (Exception e)
             {
                 envelope = ErrorEnvelope(e);
             }
             WriteResponse(ctx, envelope);
+            afterResponse?.Invoke();
         }
 
-        private static JObject Route(string path, JObject req)
+        internal static JObject ParseJsonBody(string raw)
         {
+            if (string.IsNullOrWhiteSpace(raw))
+                return new JObject();
+            using (var reader = new JsonTextReader(new StringReader(raw)) { DateParseHandling = DateParseHandling.None })
+            {
+                var token = JToken.Load(reader);
+                while (reader.Read())
+                {
+                    if (reader.TokenType != JsonToken.Comment)
+                        throw new JsonReaderException("Additional text encountered after finished reading JSON content.");
+                }
+                if (token.Type != JTokenType.Object)
+                    throw new JsonReaderException("JSON request body must be an object.");
+                return (JObject)token;
+            }
+        }
+
+        private static JObject Route(string path, string method, JObject req, out Action afterResponse)
+        {
+            afterResponse = null;
             switch (path)
             {
                 case "/ping":
                     return new JObject { ["ok"] = true, ["elapsedMs"] = 0, ["result"] = Ping() };
                 case "/invoke":
                     if (req.Value<bool?>("defer") == true)
-                        return RunDeferred(req);
+                        return RunDeferred(req, out afterResponse);
                     return RunOnMain(() => ReflectionInvoker.Execute(req));
                 case "/describe":
                     return RunOnMain(() => DescribeHandler.Describe(req.Value<string>("type")));
@@ -194,21 +222,43 @@ namespace Yoji.EditorDebug
                     if (UiWorldActor.IsWorldRequest(req))
                         return RunWorldAct(req);
                     return RunOnMain(() => UiActor.Act(req, live: true), gameFrame: true);
+                case "/ui/viewport":
+                {
+                    bool isPost = string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase);
+                    var payload = UiViewport.Execute(req, allowMutate: isPost, out long elapsed);
+                    return new JObject { ["ok"] = true, ["elapsedMs"] = elapsed, ["result"] = payload };
+                }
+                case "/ui/wait":
+                {
+                    var payload = UiWaiter.Wait(req, out long elapsed);
+                    return new JObject { ["ok"] = true, ["elapsedMs"] = elapsed, ["result"] = payload };
+                }
                 default:
                     return ErrorEnvelope(new ArgumentException("unknown endpoint: " + path));
             }
         }
 
-        /// /ui/act 是本服务第一个 UI 写操作，只收 POST + application/json：跨站页面发 JSON 必先 CORS 预检，
+        /// UI 写操作只收 POST + application/json：跨站页面发 JSON 必先 CORS 预检，
         /// 预检带 Origin 已被拒；form/text 这类免预检的简单请求在这里挡掉。
         internal static void GuardUiWrite(string path, string method, string contentType)
         {
-            if (path != "/ui/act")
+            if (path == "/ui/act" || path == "/ui/wait")
+            {
+                if (!string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException(path + " only accepts POST");
+                if (contentType == null || !contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException(path + " requires Content-Type: application/json");
                 return;
-            if (!string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
-                throw new UnauthorizedAccessException("ui/act only accepts POST");
-            if (contentType == null || !contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
-                throw new UnauthorizedAccessException("ui/act requires Content-Type: application/json");
+            }
+            if (path == "/ui/viewport")
+            {
+                if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
+                    return;
+                if (!string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException("/ui/viewport only accepts GET or POST");
+                if (contentType == null || !contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException("/ui/viewport POST requires Content-Type: application/json");
+            }
         }
 
         /// GET 查询参数并入请求体（body 同名字段优先），让 /ui/hit?x=&y= 与 POST JSON 两种写法等价。
@@ -290,22 +340,17 @@ namespace Yoji.EditorDebug
             }
             return RunOnMain(() => session.Result);
         }
-        /// defer=true：主线程跳内只把执行排进 delayCall（下一 editor tick），响应先写回、动作后执行。
+        /// defer=true：先过一次 MainThreadDispatcher 测耗时，并在 HTTP 响应写回且关流之后，
+        /// 再把执行请求入队到 EditorApplication.update 泵（不依赖窗口聚焦才触发的 delayCall）。
         /// 用于会触发 domain reload / play transition 的调用（EnterPlaymode / ExitPlaymode / 刷新导入等），
         /// 避免"响应写回"与 reload 撕裂互等。结果不回传；失败 LogError 落 Console，客户端用 /console 或 /ping 追认。
-        private static JObject RunDeferred(JObject req)
+        internal static JObject RunDeferred(JObject req, out Action afterResponse)
         {
+            afterResponse = null;
             try
             {
-                MainThreadDispatcher.Run(() =>
-                {
-                    EditorApplication.delayCall += () =>
-                    {
-                        try { ReflectionInvoker.Execute(req); }
-                        catch (Exception e) { Debug.LogError("[EditorDebugMCP] deferred invoke failed: " + e.Message); }
-                    };
-                    return null;
-                }, out var elapsed);
+                MainThreadDispatcher.Run(() => null, out var elapsed);
+                afterResponse = () => s_DeferredQueue.Enqueue(req);
                 return new JObject
                 {
                     ["ok"] = true,
@@ -317,6 +362,15 @@ namespace Yoji.EditorDebug
             catch (Exception e)
             {
                 return ErrorEnvelope(e);
+            }
+        }
+
+        internal static void PumpDeferred()
+        {
+            while (s_DeferredQueue.TryDequeue(out var req))
+            {
+                try { ReflectionInvoker.Execute(req); }
+                catch (Exception e) { Debug.LogError("[EditorDebugMCP] deferred invoke failed: " + e.Message); }
             }
         }
 

@@ -3,7 +3,7 @@
   "rootNamespace": "Yoji.LuaDeviceDebug",
   "references": ["Yoji.LuaDeviceDebug.Runtime"],
   "includePlatforms": [],
-  "excludePlatforms": [],
+  "excludePlatforms": ["WebGL"],
   "allowUnsafeCode": false,
   "overrideReferences": true,
   "precompiledReferences": ["Newtonsoft.Json.dll"],

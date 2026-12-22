@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Check the stable registry before a release.
+"""Check the stable and dev registries, README and changelog before a release.
 
   python tools/check-u3d-linker-stable.py [--repo-root <repo-root>] [--require-remote-tags]
 
-Registry/stable.json must match the package snapshot, hold exactly one ready entry for this package,
-and its revision must be u3d-dev-tools-ai-v<package.json version> with that local tag present
-(and on origin with --require-remote-tags).
+Registry/stable.json and Registry/dev.json must each match the package snapshot and hold exactly one
+ready entry for this package. The stable revision must be u3d-dev-tools-ai-v<package.json version> with
+that local tag present (and on origin with --require-remote-tags). The dev revision must be a 40-hex
+commit SHA present in the local git object database. README.md must reference #<stable revision> and
+changelog.md must have a "## [<version>]" header.
+
+Needs tags and history, so it is not part of tools/verify-repo.py (CI checks out a shallow clone).
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,62 +27,80 @@ ENTRY_ID = "u3d-dev-tools-ai"
 
 
 def read_text(path: Path) -> str:
+    if not path.is_file():
+        raise SystemExit(f"missing {path}")
     return path.read_text(encoding="utf-8-sig")
 
 
-def git(root: Path, *args: str) -> str:
+def run_git(root: Path, *args: str) -> subprocess.CompletedProcess:
     # GIT_TERMINAL_PROMPT=0: fail instead of waiting on a hidden credential prompt for ls-remote.
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
-                            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
+                          env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+
+
+def git(root: Path, *args: str) -> str:
+    result = run_git(root, *args)
     if result.returncode != 0:
         raise SystemExit(f"git {' '.join(args)} failed: {result.stderr.strip()}")
     return result.stdout
 
 
-def check(root: Path, require_remote_tags: bool) -> None:
-    stable_path = root / "Registry" / "stable.json"
-    snapshot_path = root / PACKAGE_PATH / "Registry" / "stable.json"
-    stable_text = read_text(stable_path)
-    stable = json.loads(stable_text)
-    json.loads(read_text(snapshot_path))
+def registry_revision(root: Path, channel: str) -> str:
+    """Check one registry channel against its package snapshot and return its entry's revision."""
+    text = read_text(root / "Registry" / f"{channel}.json")
+    snapshot = read_text(root / PACKAGE_PATH / "Registry" / f"{channel}.json")
+    registry = json.loads(text)
+    json.loads(snapshot)
 
-    if stable_text.replace("\r\n", "\n").rstrip("\n") != read_text(snapshot_path).replace("\r\n", "\n").rstrip("\n"):
-        raise SystemExit("stable registry snapshot differs from root Registry/stable.json")
+    if text.replace("\r\n", "\n").rstrip("\n") != snapshot.replace("\r\n", "\n").rstrip("\n"):
+        raise SystemExit(f"{channel} registry snapshot differs from root Registry/{channel}.json")
 
-    entries = stable.get("entries") or []
+    entries = registry.get("entries") or []
     if len(entries) != 1:
-        raise SystemExit("stable registry must contain exactly one package entry")
+        raise SystemExit(f"{channel} registry must contain exactly one package entry")
     entry = entries[0]
     if entry.get("id") != ENTRY_ID:
-        raise SystemExit(f"unexpected stable entry id: {entry.get('id')}")
+        raise SystemExit(f"unexpected {channel} entry id: {entry.get('id')}")
     if entry.get("status") != "ready":
-        raise SystemExit("stable registry entry must be ready")
+        raise SystemExit(f"{channel} registry entry must be ready")
     if entry.get("packageName") != PACKAGE_NAME:
-        raise SystemExit(f"unexpected packageName: {entry.get('packageName')}")
+        raise SystemExit(f"unexpected {channel} packageName: {entry.get('packageName')}")
     if entry.get("packagePath") != PACKAGE_PATH:
-        raise SystemExit(f"unexpected packagePath: {entry.get('packagePath')}")
+        raise SystemExit(f"unexpected {channel} packagePath: {entry.get('packagePath')}")
+    return entry.get("revision") or ""
 
-    package_json = root / PACKAGE_PATH / "package.json"
-    if not package_json.is_file():
-        raise SystemExit(f"missing package.json: {package_json}")
-    expected_revision = f"{ENTRY_ID}-v{json.loads(read_text(package_json)).get('version')}"
-    revision = entry.get("revision")
+
+def check(root: Path, require_remote_tags: bool) -> None:
+    version = json.loads(read_text(root / PACKAGE_PATH / "package.json")).get("version")
+
+    revision = registry_revision(root, "stable")
+    expected_revision = f"{ENTRY_ID}-v{version}"
     if revision != expected_revision:
         raise SystemExit(f"revision mismatch: registry={revision} expected={expected_revision}")
-
     if not git(root, "tag", "--list", revision).strip():
         raise SystemExit(f"missing local tag {revision}")
     if require_remote_tags and not git(root, "ls-remote", "--tags", "origin", revision).strip():
         raise SystemExit(f"missing remote origin tag {revision}")
 
+    dev_revision = registry_revision(root, "dev")
+    if not re.fullmatch(r"[0-9a-f]{40}", dev_revision):
+        raise SystemExit(f"dev registry revision must be a 40-hex commit SHA: {dev_revision}")
+    if run_git(root, "cat-file", "-e", dev_revision + "^{commit}").returncode != 0:
+        raise SystemExit(f"dev registry commit not found in the git object database: {dev_revision}")
+
+    if f"#{expected_revision}" not in read_text(root / "README.md"):
+        raise SystemExit(f"README.md does not reference #{expected_revision}")
+    if f"## [{version}]" not in read_text(root / "changelog.md"):
+        raise SystemExit(f"changelog.md does not contain ## [{version}]")
+
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Check the stable registry before a release.")
+    parser = argparse.ArgumentParser(description="Check the stable and dev registries, README and changelog before a release.")
     parser.add_argument("--repo-root", default=".", help="repository root (default: current directory)")
     parser.add_argument("--require-remote-tags", action="store_true")
     args = parser.parse_args()
     check(Path(args.repo_root).resolve(), args.require_remote_tags)
-    print("stable release checks passed")
+    print("stable and dev release checks passed")
     return 0
 
 

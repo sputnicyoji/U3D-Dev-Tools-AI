@@ -7,7 +7,7 @@
     python run-e2e.py                 # 跑除 /recompile 之外的全部用例（~10s）
     python run-e2e.py --include-recompile  # 加测 /recompile（~30-60s，会触发 domain reload）
     python run-e2e.py --port 21892    # 指定端口
-    python run-e2e.py --project G:/Project # 项目感知解析端口
+    python run-e2e.py --project <project-root> # 项目感知解析端口
 
 每个用例独立 PASS/FAIL，最后给汇总。
 """
@@ -210,9 +210,9 @@ def cases() -> list[TestCase]:
             expect_ok=False,
             expect_error_type="System.FormatException",
         ),
-        # ===== /ping editor state (ED-5) =====
+        # ===== /ping editor state =====
         TestCase(
-            name="14 /ping reports editor state fields (ED-5)",
+            name="14 /ping reports editor state fields",
             endpoint="/ping",
             payload={},
             extra_check=lambda r: None
@@ -221,18 +221,18 @@ def cases() -> list[TestCase]:
             and (r.get("result", {}).get("timeSinceStartup") or 0) > 0
             else f"missing editor-state fields: {r.get('result')}",
         ),
-        # ===== /console (ED-1) =====
+        # ===== /console =====
         TestCase(
-            name="15 /console returns log entries array (ED-1)",
+            name="15 /console returns log entries array",
             endpoint="/console",
             payload={"count": 20, "filter": "all"},
             extra_check=lambda r: None
             if isinstance(r.get("result", {}).get("entries"), list)
             else f"no entries array: {r.get('result')}",
         ),
-        # ===== /batch (ED-2) =====
+        # ===== /batch =====
         TestCase(
-            name="16 /batch runs two invokes in one hop (ED-2)",
+            name="16 /batch runs two invokes in one hop",
             endpoint="/batch",
             payload={"requests": [
                 {"type": "UnityEditor.EditorApplication", "member": "applicationPath", "kind": "get"},
@@ -244,7 +244,7 @@ def cases() -> list[TestCase]:
             else f"batch results unexpected: {r.get('results')}",
         ),
         TestCase(
-            name="17 /batch over 64 requests rejected (ED-2)",
+            name="17 /batch over 64 requests rejected",
             endpoint="/batch",
             payload={"requests": [
                 {"type": "UnityEditor.EditorApplication", "member": "applicationPath", "kind": "get"}

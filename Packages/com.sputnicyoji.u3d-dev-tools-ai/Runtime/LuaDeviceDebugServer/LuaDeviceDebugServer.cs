@@ -190,17 +190,21 @@ namespace Yoji.LuaDeviceDebug
         {
             if (request.Method != "POST" && request.Method != "GET")
                 return Error(400, null, "INVALID_REQUEST", "unsupported method: " + request.Method);
-            // Browsers send Origin on every cross-site non-GET request (sometimes the literal "null"); local clients send none.
-            if (!string.IsNullOrEmpty(request.Origin))
-                return Error(403, null, "ORIGIN_REJECTED", "cross-origin request rejected");
             // DNS rebinding guard: hostname only, because adb-forwarded requests carry the forward port.
             if (!IsLoopbackHost(request.Host))
                 return Error(403, null, "HOST_REJECTED", "host not allowed: " + request.Host);
-            // <img>/navigation GETs carry no Origin, so the state-changing route refuses anything but POST.
-            if (request.Path == "/execute" && request.Method != "POST")
-                return Error(400, null, "INVALID_REQUEST", "/execute requires POST");
+            if (request.Method == "POST")
+            {
+                if (string.IsNullOrEmpty(request.ContentType) ||
+                    !request.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+                    return Error(403, null, "INVALID_CONTENT_TYPE", "POST requires Content-Type: application/json");
+            }
+            else if (request.Path == "/commands" || request.Path == "/execute")
+            {
+                return Error(400, null, "INVALID_REQUEST", request.Path + " requires POST");
+            }
 
-            JObject body = string.IsNullOrWhiteSpace(request.Body) ? new JObject() : JObject.Parse(request.Body);
+            JObject body = string.IsNullOrWhiteSpace(request.Body) ? new JObject() : ParseJsonObject(request.Body);
             JsonGuard.EnsureWithinLimits(body);
             var requestId = body.Value<string>("requestId");
 
@@ -314,9 +318,31 @@ namespace Yoji.LuaDeviceDebug
         {
             if (string.IsNullOrWhiteSpace(raw))
                 return new JObject();
-            var token = JToken.Parse(raw);
+            var token = ParseJsonToken(raw);
             JsonGuard.EnsureWithinLimits(token);
             return token;
+        }
+
+        private static JObject ParseJsonObject(string raw)
+        {
+            var token = ParseJsonToken(raw);
+            if (token.Type != JTokenType.Object)
+                throw new JsonReaderException("JSON request body must be an object");
+            return (JObject)token;
+        }
+
+        private static JToken ParseJsonToken(string raw)
+        {
+            using (var reader = new JsonTextReader(new StringReader(raw)) { DateParseHandling = DateParseHandling.None })
+            {
+                var token = JToken.Load(reader);
+                while (reader.Read())
+                {
+                    if (reader.TokenType != JsonToken.Comment)
+                        throw new JsonReaderException("Additional text encountered after finished reading JSON content.");
+                }
+                return token;
+            }
         }
 
         private static bool? FindMutatingFlag(JToken commands, string command)
@@ -385,6 +411,7 @@ namespace Yoji.LuaDeviceDebug
             var contentLength = 0;
             string origin = null;
             string host = null;
+            string contentType = null;
             string line;
             while (!string.IsNullOrEmpty(line = ReadAsciiLine(stream)))
             {
@@ -402,7 +429,13 @@ namespace Yoji.LuaDeviceDebug
                     origin = value;
                 else if (string.Equals(key, "Host", StringComparison.OrdinalIgnoreCase))
                     host = value;
+                else if (string.Equals(key, "Content-Type", StringComparison.OrdinalIgnoreCase))
+                    contentType = value;
             }
+
+            // Browsers send Origin on every cross-site non-GET request (sometimes the literal "null"); local clients send none.
+            if (!string.IsNullOrEmpty(origin))
+                throw new LuaDeviceDebugException(403, "CROSS_ORIGIN_REJECTED", "cross-origin request rejected");
 
             if (contentLength > JsonGuard.MaxRequestBytes)
                 throw new LuaDeviceDebugException(413, "INVALID_REQUEST", "request body exceeds limit");
@@ -414,7 +447,7 @@ namespace Yoji.LuaDeviceDebug
                 body = Encoding.UTF8.GetString(bytes);
             }
 
-            return new DebugHttpRequest(parts[0], parts[1], body, origin, host);
+            return new DebugHttpRequest(parts[0], parts[1], contentType, host, body);
         }
 
         private static string ReadAsciiLine(Stream stream)
@@ -517,16 +550,16 @@ namespace Yoji.LuaDeviceDebug
         {
             public readonly string Method;
             public readonly string Path;
+            public readonly string ContentType;
             public readonly string Body;
-            public readonly string Origin;
             public readonly string Host;
 
-            public DebugHttpRequest(string method, string path, string body, string origin, string host)
+            public DebugHttpRequest(string method, string path, string contentType, string host, string body)
             {
                 Method = method;
                 Path = path;
+                ContentType = contentType;
                 Body = body;
-                Origin = origin;
                 Host = host;
             }
         }

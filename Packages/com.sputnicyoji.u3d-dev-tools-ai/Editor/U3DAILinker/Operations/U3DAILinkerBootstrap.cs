@@ -76,14 +76,33 @@ namespace Yoji.U3DAILinker.Operations
                     return;
                 }
 
+                var projectRoot = U3DAILinkerProjectPaths.ProjectRoot;
+                string agentRoot;
+                try
+                {
+                    agentRoot = U3DAILinkerProjectPaths.ResolveAgentRoot(
+                        projectRoot,
+                        projectSettings.AgentRootRelativePath);
+                }
+                catch (System.Exception ex)
+                {
+                    UnityEngine.Debug.LogError("[U3DAILinker] Invalid AgentRootRelativePath '" +
+                                               projectSettings.AgentRootRelativePath +
+                                               "', falling back to project root: " + ex.Message);
+                    agentRoot = projectRoot;
+                }
+
                 var targets = AgentPackageSourceResolver.Resolve(
                     registry,
                     projectSettings.EnabledToolIds,
-                    new UnityResolvedPackagePathProvider());
-                var result = new AgentSyncOrchestrator(JunctionManagers.ForCurrentPlatform()).Sync(
-                    U3DAILinkerProjectPaths.ProjectRoot,
+                    new UnityResolvedPackagePathProvider(),
+                    projectSettings.DisabledSkillIds);
+                var result = new AgentSyncOrchestrator(JunctionManagerFactory.CreateDefault()).Sync(
+                    projectRoot,
                     targets,
-                    "post-install-" + System.Guid.NewGuid().ToString("N"));
+                    "post-install-" + System.Guid.NewGuid().ToString("N"),
+                    agentRoot,
+                    projectSettings.DisabledSkillIds);
                 if (!result.Success)
                     UnityEngine.Debug.LogError("[U3DAILinker] Post-install agent sync failed: " + result.Error);
             }

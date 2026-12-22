@@ -17,7 +17,7 @@ Add the package from Git URL:
 ```json
 {
   "dependencies": {
-    "com.sputnicyoji.u3d-dev-tools-ai": "https://github.com/sputnicyoji/U3D-Dev-Tools-AI.git?path=/Packages/com.sputnicyoji.u3d-dev-tools-ai#u3d-dev-tools-ai-v0.2.23"
+    "com.sputnicyoji.u3d-dev-tools-ai": "https://github.com/sputnicyoji/U3D-Dev-Tools-AI.git?path=/Packages/com.sputnicyoji.u3d-dev-tools-ai#u3d-dev-tools-ai-v0.2.28"
   }
 }
 ```
@@ -49,8 +49,8 @@ The package keeps multiple asmdef assemblies internally. Users install one UPM p
 
 ## Tool summary
 
-Automatic endpoint discovery verifies the `/ping` project root and process ID against `--project`, the Unity project inferred from the working directory, and `--pid` when supplied.
-When a project or PID is scoped, discovery fails with `ENDPOINT_IDENTITY_MISMATCH` or `ENDPOINT_NOT_FOUND` instead of falling back to another Editor or an unverified port.
+Automatic endpoint discovery walks up from the working directory (or probes a unique direct child directory when upward lookup finds no Unity project) and verifies the `/ping` project root and process ID against `--project`, the inferred Unity project, and `--pid` when supplied.
+When a project or PID is scoped, discovery fails with `ENDPOINT_IDENTITY_MISMATCH`, `ENDPOINT_NOT_FOUND`, `AMBIGUOUS_PROJECT_ROOT`, or `AMBIGUOUS_ENDPOINT` instead of falling back to another Editor or an unverified port.
 Without either scope, legacy discovery remains available.
 `--port <port>` deliberately overrides discovery; use it only for a known endpoint.
 
@@ -92,13 +92,16 @@ python client.py guide
 python client.py snapshot --max 100
 python client.py hit --x 120 --y 640
 python client.py act --id CityHud/SafeArea/BuildButton
-python client.py act --id <scroll-or-joystick-id> --to 443 1200
+python client.py act --id <scroll-or-joystick-id> --to-id <target-id>
+python client.py wait --id CityHud/RewardPopup/ClaimBtn --until clickable --timeout-ms 5000
+python client.py viewport --size 1080 1920
+python client.py viewport --reset
 python client.py world --path <scene-path-of-a-world-object>
 python client.py world --cell 12 34
 python client.py world --at 540 960 --action pinch --scale 1.5
 ```
 
-`/ui/act` accepts only POST with `Content-Type: application/json`. See Security model for the rules every service applies.
+`/ui/act`, `/ui/wait` and a mutating `/ui/viewport` accept only POST with `Content-Type: application/json`. See Security model for the rules every service applies.
 
 ### Lua Device Debug
 
@@ -137,7 +140,8 @@ Edit > Project Settings > U3D Dev Tools AI
 The linker manages:
 
 - stable/dev registry inspection
-- agent skill sync
+- agent skill sync with per-skill enable/disable toggles
+- configurable `Agent Root (relative)` (`AgentRootRelativePath`, e.g. `..` when Unity lives inside a repo subdirectory such as `client/`)
 - link repair for `.claude/skills` and `.agents/skills` (directory junctions on Windows, symlinks on macOS and Linux)
 - managed fragments for Claude Code and Codex
 
@@ -152,12 +156,13 @@ Update flow:
 1. Update the UPM Git URL or package revision in `Packages/manifest.json`.
 2. Let Unity resolve the package.
 3. Open `Edit > Project Settings > U3D Dev Tools AI`.
-4. Press `Sync Agent Skills`.
-5. The linker copies skills to `.u3d-ai-linker/skills` and repairs links into `.claude/skills` and `.agents/skills` (junctions on Windows, symlinks on macOS and Linux).
+4. Optionally adjust `Agent Root (relative)` or toggle individual skills on/off.
+5. Press `Sync Agent Skills`.
+6. The linker copies enabled skills to `.u3d-ai-linker/skills` and repairs links into `.claude/skills` and `.agents/skills` (junctions on Windows, symlinks on macOS and Linux), removing links and synced copies for disabled skills.
 
-The Settings panel reports each skill as `Synced`, `Stale`, `Missing`, `Conflict`, or `Source Missing`.
+The Settings panel reports each skill as `Synced`, `Stale`, `Missing`, `Conflict`, `Source Missing`, or `Disabled`.
 
-Without the linker, `python <package-root>/Agent~/install_skills.py [skill ...] [--dest <dir>]` copies the bundled skills into `~/.claude/skills` (or `<dir>`), replacing each installed skill folder.
+Without the linker, `python <package-root>/Agent~/install_skills.py [skill ...]` copies the bundled skills into both `~/.agents/skills` and `~/.claude/skills`, replacing each installed skill folder. `--home <dir>` uses another home folder; `--dest <dir>` installs into that one skills folder instead.
 
 ## Repository layout
 
@@ -177,33 +182,29 @@ tools/run-editmode.py
 
 ## Validation
 
-Run syntax checks after editing scripts or registry files:
+Run repository verification and release checks after editing scripts, skills, or registry files:
 
 ```powershell
-python -m py_compile Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/skills/test-runner-mcp/client.py
-python -m py_compile Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/skills/unity-editor-debug-mcp/client.py
-python -m py_compile Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/skills/unity-lua-device-debug/client.py
-python -m py_compile Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/skills/unity-ui-observe/client.py
-python -m json.tool Registry/stable.json
-python -m json.tool Registry/dev.json
-python tools/test-single-package-layout.py
+python tools/verify-repo.py
+python tools/check-u3d-linker-stable.py
 ```
 
-Run EditMode tests with an installed Unity Editor:
+Run EditMode tests (or PlayMode tests with `--mode PlayMode`) with an installed Unity Editor:
 
 ```powershell
-python tools/run-editmode.py --project test-runner --unity <path-to-Unity>
 python tools/run-editmode.py --project editor-core --unity <path-to-Unity>
+python tools/run-editmode.py --project test-runner --unity <path-to-Unity>
 python tools/run-editmode.py --project editor-debug --unity <path-to-Unity>
 python tools/run-editmode.py --project lua-device-debug --unity <path-to-Unity>
 python tools/run-editmode.py --project u3d-ai-linker --unity <path-to-Unity>
+python tools/run-editmode.py --project editor-debug --unity <path-to-Unity> --mode PlayMode
 ```
 
 You can also set `UNITY_EXE` or `UNITY_EDITOR_PATH` instead of passing `--unity`.
 Without either, the script looks for the project's Editor version in the default Unity Hub folders on Windows and macOS (`/Applications/Unity/Hub/Editor/<version>/Unity.app`).
-`--editor-version <version>` runs with another installed Editor and restores every `ProjectSettings` file afterwards.
+`--editor-version <version>` runs with another installed Editor and restores every `ProjectSettings` file afterwards. `--test-filter <regex>` runs only the matching tests.
 
-Check the stable registry before a release with `python tools/check-u3d-linker-stable.py` (add `--require-remote-tags` to check `origin` too).
+`python tools/check-u3d-linker-stable.py` checks both registries, the release tag, this README's install tag and the changelog header. Add `--require-remote-tags` to look for the tag on `origin` too.
 
 ## Requirements
 
@@ -213,7 +214,7 @@ Check the stable registry before a release with `python tools/check-u3d-linker-s
 - Python 3.8 or newer for agent clients.
 - Git on the machine that installs Git URL UPM packages.
 - Android SDK platform tools for Android `lua-device-debug` forwarding.
-- Agent skill sync links skills with directory junctions on Windows and symlinks on macOS and Linux. The symlink path is verified on macOS; Linux is untested.
+- Agent skill sync links skills with directory junctions on Windows and symlinks on macOS and Linux. The symlink path is not yet verified in a macOS or Linux Editor.
 
 ## Security model
 
@@ -222,7 +223,8 @@ Check the stable registry before a release with `python tools/check-u3d-linker-s
 - `lua-device-debug` starts in Player only for Android Development Builds; release builds do not contain the server assembly.
 - Mutating Lua commands require both a mutating descriptor and an explicit CLI flag.
 - Every HTTP service rejects a request that carries an `Origin` header, whatever its value (including `null`), so a web page cannot drive them.
-- State-changing routes accept POST only: test-runner `/recompile` and `/run-tests`; editor-debug `/invoke`, `/batch`, `/eval`, `/recompile` and `/ui/act`; lua-device-debug `/execute`. Read-only routes (`/ping`, `/describe`, `/console`, `/ui/snapshot`, `/ui/hit`, `/test-status`, `/list-tests`, `/commands`) still accept GET. Content-Type is not checked except on `/ui/act`, so `curl -d` keeps working.
+- These routes accept POST only: test-runner `/recompile` and `/run-tests`; editor-debug `/invoke`, `/batch`, `/eval`, `/recompile`, `/ui/act`, `/ui/wait` and a mutating `/ui/viewport`; lua-device-debug `/commands` and `/execute`. The other routes (`/ping`, `/describe`, `/console`, `/ui/snapshot`, `/ui/hit`, the `/ui/viewport` query, `/test-status`, `/list-tests`) also accept GET.
+- `Content-Type: application/json` is required on test-runner `/run-tests`, on editor-debug `/ui/act`, `/ui/wait` and POST `/ui/viewport`, and on every lua-device-debug POST. The other editor-debug routes accept any content type, so `curl -d` keeps working there.
 - The Editor services get Host checking from `HttpListener` (a foreign Host gets 400). lua-device-debug accepts only the Host names `127.0.0.1`, `localhost` and `[::1]`, with any port so adb-forwarded requests work.
 - No telemetry service is included.
 

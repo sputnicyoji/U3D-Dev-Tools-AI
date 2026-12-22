@@ -161,22 +161,23 @@ namespace Yoji.TestRunner
             {
                 var path = ctx.Request.Url.AbsolutePath;
                 var method = ctx.Request.HttpMethod;
-                var rejection = RequestGuard.Check(method, path, ctx.Request.Headers["Origin"], MutatingRoutes);
-                if (rejection != null)
+                var rejected = ValidateRequestHeaders(
+                    method,
+                    path,
+                    ctx.Request.Headers["Origin"],
+                    ctx.Request.ContentType);
+                if (rejected.HasValue)
                 {
-                    status = rejection == RequestGuard.CrossOriginRejected ? 403 : 400;
-                    body = Err(rejection);
+                    WriteResponse(ctx, rejected.Value.status, rejected.Value.body);
+                    return;
                 }
-                else
+                JObject req = null;
+                if (method == "POST")
                 {
-                    JObject req = null;
-                    if (method == "POST")
-                    {
-                        var raw = RequestBodyReader.ReadUtf8(ctx.Request.InputStream, ctx.Request.ContentLength64);
-                        req = string.IsNullOrWhiteSpace(raw) ? new JObject() : JObject.Parse(raw);
-                    }
-                    (status, body) = Route(path, req, ctx.Request.QueryString, s_Jobs, s_Service);
+                    var raw = RequestBodyReader.ReadUtf8(ctx.Request.InputStream, ctx.Request.ContentLength64);
+                    req = ParseJsonBody(raw);
                 }
+                (status, body) = Route(path, req, ctx.Request.QueryString, s_Jobs, s_Service);
             }
             catch (JsonException e)
             {
@@ -194,6 +195,42 @@ namespace Yoji.TestRunner
                 body = Err(e.GetType().Name + ": " + e.Message);
             }
             WriteResponse(ctx, status, body);
+        }
+
+        internal static (int status, JObject body)? ValidateRequestHeaders(
+            string method,
+            string path,
+            string origin,
+            string contentType)
+        {
+            var rejection = RequestGuard.Check(method, path, origin, MutatingRoutes);
+            if (rejection != null)
+                return (rejection == RequestGuard.CrossOriginRejected ? 403 : 400, Err(rejection));
+            if (path == "/run-tests")
+            {
+                if (string.IsNullOrEmpty(contentType) ||
+                    !contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+                    return (403, Err("/run-tests requires Content-Type: application/json"));
+            }
+            return null;
+        }
+
+        internal static JObject ParseJsonBody(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return new JObject();
+            using (var reader = new JsonTextReader(new StringReader(raw)) { DateParseHandling = DateParseHandling.None })
+            {
+                var token = JToken.Load(reader);
+                while (reader.Read())
+                {
+                    if (reader.TokenType != JsonToken.Comment)
+                        throw new JsonReaderException("Additional text encountered after finished reading JSON content.");
+                }
+                if (token.Type != JTokenType.Object)
+                    throw new JsonReaderException("JSON request body must be an object.");
+                return (JObject)token;
+            }
         }
 
         private static (int status, JObject body) Route(

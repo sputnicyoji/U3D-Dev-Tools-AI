@@ -1,4 +1,4 @@
-"""Agent~/install_skills.py installs the same file set the old per-skill PowerShell installers did."""
+"""Agent~/install_skills.py installs the expected files into both agent homes, or into one --dest folder."""
 from __future__ import annotations
 
 import os
@@ -18,7 +18,7 @@ EXPECTED = {
     "unity-editor-debug-mcp": {
         "SKILL.md", "client.py", "port_resolver.py",
         "references/api-cookbook.md", "references/manual-verification.md",
-        "references/protocol.md", "references/troubleshooting.md",
+        "references/protocol.md", "references/run-e2e.py", "references/troubleshooting.md",
     },
     "unity-lua-device-debug": {
         "SKILL.md", "client.py", "port_resolver.py",
@@ -32,15 +32,38 @@ EXPECTED = {
 
 
 def install(dest: Path, *skills: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, "-B", str(SCRIPT), "--dest", str(dest), *skills],
-                          capture_output=True, text=True)
+    return run("--dest", str(dest), *skills)
+
+
+def run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-B", str(SCRIPT), *args], capture_output=True, text=True,
+                          env={**os.environ, **(env or {})})
 
 
 def installed(path: Path) -> set[str]:
     return {p.relative_to(path).as_posix() for p in path.rglob("*") if p.is_file()}
 
 
-def test_installs_every_skill_with_the_old_file_set() -> None:
+def test_installs_into_both_agent_homes_by_default() -> None:
+    tmp = Path(tempfile.mkdtemp(prefix="install-skills-test-"))
+    try:
+        for name, args, env in (
+            ("default", [], {"HOME": str(tmp / "default"), "USERPROFILE": str(tmp / "default")}),
+            ("option", ["--home", str(tmp / "option")], {}),
+        ):
+            result = run(*args, env=env)
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert installed(tmp / name) == {
+                f"{root}/skills/{skill}/{file}"
+                for root in (".agents", ".claude") for skill, files in EXPECTED.items() for file in files
+            }, (name, sorted(installed(tmp / name)))
+        assert run("--home", str(tmp / "x"), "--dest", str(tmp / "y")).returncode == 2
+        assert not (tmp / "x").exists() and not (tmp / "y").exists()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_installs_every_skill_into_one_dest() -> None:
     dest = Path(tempfile.mkdtemp(prefix="install-skills-test-"))
     try:
         result = install(dest)
@@ -79,7 +102,8 @@ def test_reinstall_replaces_the_folder_and_only_unlinks_a_symlinked_destination(
 
 if __name__ == "__main__":
     for test in [
-        test_installs_every_skill_with_the_old_file_set,
+        test_installs_into_both_agent_homes_by_default,
+        test_installs_every_skill_into_one_dest,
         test_reinstall_replaces_the_folder_and_only_unlinks_a_symlinked_destination,
     ]:
         test()

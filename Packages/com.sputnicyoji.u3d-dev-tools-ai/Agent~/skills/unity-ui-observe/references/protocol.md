@@ -1,50 +1,79 @@
 # UI observe protocol
 
 The endpoints live on the EditorDebug service. `/ui/snapshot` and `/ui/hit` accept GET query parameters or a JSON POST body;
-`/ui/act` accepts only POST with `Content-Type: application/json`.
+`/ui/act` and `/ui/wait` accept only POST with `Content-Type: application/json`; `/ui/viewport` accepts GET (read-only query) or POST with `Content-Type: application/json`.
 Requests carrying an `Origin` header are rejected; the listener itself answers `400 Invalid host` for any `Host` other than `127.0.0.1`.
 Query parameters are honoured only on `/ui/snapshot` and `/ui/hit`; every other route takes a JSON body.
 Envelope: `{ "ok": bool, "elapsedMs": int, "result": {...} }`; errors use `ok: false` and `error`.
 
 Coordinates in requests and responses are screen pixels with a top-left origin.
 Only display 0 is supported; layers, nodes, guide detection, hit testing, and act exclude other target displays.
-When a project/PID scope is requested or inferred from cwd, automatic discovery requires matching ping identity; `--port` is an explicit override.
+When a project/PID scope is requested or inferred from cwd (including a unique direct child Unity directory), automatic discovery requires matching ping identity; multiple live instances raise `AMBIGUOUS_ENDPOINT`, multiple child Unity projects raise `AMBIGUOUS_PROJECT_ROOT`, and `--port` is an explicit override.
 
 ## GET /ui/snapshot
 
 | Param | Default | Meaning |
 |---|---|---|
 | `include` | interactive | `all` adds every active Graphic |
+| `detail` | (omitted) | `visual` adds `sprite` on Images and `fontSize` on text nodes |
 | `max` | 500 | page size |
 | `offset` | 0 | page start |
 | `step` | 24 | guide probe grid in pixels |
 
-A parameter that is present but not an integer is an error, not a silent fallback.
+A parameter that is present but not an integer is an error, not a silent fallback (and unknown `detail` values fail).
 
 Result:
 
-- `meta`: `frame`, `scene`, `playing`, `screen {w,h}`, `eventSystemPresent`, `currentSelected`.
+- `meta`: `frame`, `scene`, `playing`, `screen {w,h}`, `safeArea {x,y,w,h}`, `eventSystemPresent`, `currentSelected`.
 - `layers`: root canvases and `overrideSorting` canvases, topmost first.
-  Fields `id`, `name`, `sortingOrder`, `overrideSorting`, `renderMode`, `receivesInput`, `blocksBelow`, `topmost`.
+  Fields `id`, `name`, `sortingOrder`, `overrideSorting`, `renderMode`, `receivesInput`, `blocksBelow`, `topmost`, plus `scaler {uiScaleMode, refW, refH, match, scaleFactor}` when an enabled `CanvasScaler` is attached.
   `receivesInput` means the canvas has an enabled `GraphicRaycaster`; decorative canvases (a guide finger, rings) are listed but cannot take clicks.
   `topmost` marks the highest layer that receives input, which may not be index 0.
   `blocksBelow` means a raycast-target graphic, reachable by a raycaster, covers at least 80% of the screen on that layer.
 - `nodes`: interactive controls (an enabled `IEventSystemHandler` on the object: Selectable, ScrollRect, custom click handlers).
-  Fields `id`, `iid`, `path`, `type`, `text`, `rect {x,y,w,h}`, `visible`, `interactable`, `raycastTarget`, `hitTop`, `coveredBy`.
+  Default fields `id`, `iid`, `path`, `type`, `text`, `rect {x,y,w,h}`, `visible`, `interactable`, `raycastTarget`, `hitTop`, `coveredBy`.
+  Sparse fields emitted only when triggered/applicable:
+  - `clipped: true` and `visibleRect {x,y,w,h}` when cropped or hidden by ancestor `RectMask2D` / `Mask` bounds (`w==0` or `h==0` when completely outside the mask).
+  - `textOverflow: true` when `TMP_Text.isTextOverflowing` or legacy `UI.Text` bounds overflow is true.
+  - `value`: `bool` (`Toggle`), `float` (`Slider`/`Scrollbar`), `{x,y}` (`ScrollRect` `normalizedPosition`), bounded `string` (`InputField`/`TMP_InputField`).
+  - With `?detail=visual`: `sprite` (resolved sprite asset name on `Image`) and `fontSize` on text nodes.
   `hitTop` is computed by hitting the control's centre; true when the top hit is the control or its child.
 - `total`, `offset`, `truncated`: paging.
 - `guide`: `{ active }`, or when a mask exists `{ active, maskId, step, holeRect, targetId }`.
 
-Guide detection: a mask is an active raycast-target Graphic whose type implements `ICanvasRaycastFilter`,
-is outside `UnityEngine*` / `TMPro` / `Unity.*` namespaces, and covers at least 80% of the screen.
-The topmost such mask wins. Its filter is asked on a `step` grid plus every control centre;
-points it lets through form `holeRect` (precision +-step). `targetId` is the smallest `hitTop` control whose centre passes.
+Guide detection: a mask is an active raycast-target Graphic on a blocking layer (>= 80% screen coverage)
+carrying either a standalone non-engine (`UnityEngine*` / `TMPro` / `Unity.*`) enabled `ICanvasRaycastFilter` component
+or a non-engine `Graphic` subclass that overrides `IsRaycastLocationValid`.
+All active `ICanvasRaycastFilter` components on the mask object are probed on a `step` grid plus every control centre;
+points that pass through form `holeRect` (precision +-step). `targetId` is the smallest `hitTop` control whose centre passes.
 `holeRect=null` means the mask blocks everything.
 
 ## GET /ui/hit?x=&y=
 
 Result: `x`, `y`, `screen`, `top` (id of the top hit graphic), `clickHandler` (object that receives the click),
 `total`, `hits` (up to 8, topmost first, each `id`, `type`, `sortingOrder`, `depth`).
+
+## GET|POST /ui/viewport
+
+Query or switch GameView fixed pixel resolution without accumulating duplicate custom presets:
+
+- `GET /ui/viewport` (or `POST /ui/viewport` with `{}`): returns `{screen: {w, h}, safeArea: {x, y, w, h}, selectedIndex, customSlotActive}`.
+- `POST /ui/viewport` with `{"w": int, "h": int}` (`64..8192`): saves the initial `selectedIndex` if not already overridden, reuses an existing matching `FixedResolution` preset or maintains a single temporary `"u3d-ai-viewport"` slot, repaints `GameView`, and in PlayMode waits 2 PlayMode frames so `CanvasScaler` and layouts settle before returning `{screen, safeArea, selectedIndex, customSlotActive}`.
+- `POST /ui/viewport` with `{"reset": true}`: restores the saved `selectedIndex` and removes the `"u3d-ai-viewport"` slot (`customSlotActive: false`).
+
+## POST /ui/wait
+
+Body: `{ "id"?: string, "iid"?: int, "until"?: "clickable"|"visible"|"gone", "textContains"?: string, "textEquals"?: string, "guide"?: "active"|"inactive", "timeoutMs"?: int }`.
+
+- `timeoutMs`: integer `1..15000`, default `5000`.
+- Accepts exactly one predicate family per call:
+  - Node state: `id` (+ optional `iid`) + `until` (`clickable`: `visible && interactable && hitTop`; `visible`: `visible == true`; `gone`: absent or `!visible`).
+  - Node text: `id` (+ optional `iid`) + `textContains` or `textEquals`.
+  - Guide state: `guide` in `active | inactive` (cannot combine with `id`/`iid`).
+- Requires active, unpaused PlayMode (refuses immediately otherwise); evaluates once per advancing PlayMode frame inside the PlayerLoop.
+- Response (`ok: true`):
+  - Satisfied: `{satisfied: true, elapsedMs, frames, frame, node|guide}` (`cli` exit code `0`).
+  - Timed out: `{satisfied: false, reason: "timeout", elapsedMs, frames, frame, last}` (`cli` exit code `2`).
 
 ## Ids
 
@@ -56,14 +85,14 @@ It is stable for authored panels; list cells are stable only while the list cont
 
 ## POST /ui/act
 
-Body: `{ "id": "<node id>", "action": "click" | "drag", "at": {x,y}?, "to": {x,y}?, "steps": int?, "iid": int? }`.
-`action` defaults to `click`; `drag` requires `to`; `steps` (1..120, default 8) is the number of drag events; `at` is a press point inside the control (default: its centre).
-`iid` (the node's `iid` from the same snapshot) picks one object when an id is shared by same-named roots in different scenes.
+Body: `{ "id": "<node id>", "action": "click" | "drag", "at": {x,y}?, "to": {x,y}?, "toId": "<dest id>"?, "toIid": int?, "steps": int?, "iid": int? }`.
+Live uGUI requests run inside the PlayMode frame dispatcher (`gameFrame: true`) so `Screen.width`/`height` and raycasts match `/ui/snapshot` and `/ui/hit`; a paused Editor fails them with `ok: false`.
+`action` defaults to `click`; `drag` requires either `to` or `toId` (mutually exclusive; `toIid` requires `toId`); `steps` (1..120, default 8) is the number of drag events; `at` is a press point inside the control (default: its centre).
+`iid` / `toIid` (the node's `iid` from the same snapshot) picks one object when an id is shared by same-named roots in different scenes.
 JSON `null` means absent; any other non-numeric value is an error naming the key.
 
-Before injecting, the hit at the press point is recomputed with the same rules as `snapshot`.
-In Play mode the act runs in a player frame, like `snapshot`, so it uses the Game view's screen size; a paused Editor fails it with `ok: false`.
-The request is refused with `ok: true`, `acted: false`, `reason`, `message` when a real touch could not reach the control:
+Before pressing the source control, both the source press point and drag destination (`to` bounds or `toId` visible clipped centre and raycast) are validated with the same rules as `snapshot`.
+The request is refused with `ok: true`, `acted: false`, `reason`, `message` (leaving zero pointer events dispatched) when a real touch could not reach the source or destination:
 
 | reason | meaning |
 |---|---|
@@ -75,8 +104,11 @@ The request is refused with `ok: true`, `acted: false`, `reason`, `message` when
 | `offscreen` / `outside_target` | press point outside the screen, or `at` outside the control |
 | `no_hit` / `covered` | nothing hit, or another control is on top (`coveredBy` names it) |
 | `no_handler` / `no_drag_handler` | no pointer-down/click (or drag) handler on the hit object or its parents |
+| `to_not_found` / `to_ambiguous` / `to_not_ui` | drag destination `toId` (and optional `toIid`) missing, non-unique, or lacks `RectTransform` |
+| `to_offscreen` | raw `to` outside screen bounds, or `toId` visible/clipped rect empty or offscreen |
+| `to_covered` | raycast at `toId` destination did not hit destination, descendant, or unclipped ancestor container (`toCoveredBy` names top hit) |
 
-On success: `acted: true`, `at`, `top`, `pressHandler`, `clickHandler` (null when the click was not delivered), and for drags `dragHandler`, `dragged` (false when the move stayed under the drag threshold), `to`, `release`.
+On success: `acted: true`, `at`, `top`, `pressHandler`, `clickHandler` (null when the click was not delivered), and for drags `dragHandler`, `dropHandler` (resolved `IDropHandler` semantic ID or null), `dragged` (false when the move stayed under the drag threshold), `to`, `toId` (when supplied), `release`.
 Visibility (CanvasGroup alpha) is not checked: raycasts ignore alpha, so a transparent control still takes a real touch.
 Malformed parameters are errors (`ok: false`).
 

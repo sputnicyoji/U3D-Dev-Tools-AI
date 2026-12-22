@@ -9,10 +9,10 @@ Legacy ports are `21890`, `21896`, `21897`.
 - `/ping` (GET or POST): returns service identity, Editor state, project name, project path, and port metadata.
 - `/recompile` (POST only): requests script recompilation and returns compile state plus `hasErrors`.
 - `/list-tests` (GET): accepts `mode` as `EditMode` or `PlayMode`; returns discovered test full names and count.
-- `/run-tests` (POST only): starts an EditMode or PlayMode test job with optional filters; returns a job id.
+- `/run-tests` (POST only, `Content-Type: application/json`): starts an EditMode or PlayMode test job with optional filters; returns a job id.
 - `/test-status` (GET): polls a job id until running ends and returns result counts plus failures.
 
-Requests with an `Origin` header get 403; GET on a POST-only route gets 400.
+Requests with an `Origin` header get 403, a POST-only route called with another method gets 400, and `/run-tests` without `application/json` gets 403.
 
 ## Test behavior
 

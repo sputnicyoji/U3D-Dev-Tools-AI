@@ -49,7 +49,7 @@ def resolve_endpoint(
     if default_port is None:
         raise TypeError("default_port is required")
 
-    project_root = _resolve_project_root(project)
+    project_root = _resolve_project_root(project, service_id=service_id)
     records = _candidate_records(service_id, project_root, pid)
     valid: list[dict[str, Any]] = []
     probe_results: list[dict[str, Any]] = []
@@ -65,7 +65,24 @@ def resolve_endpoint(
 
     if len(valid) > 1:
         summary = ", ".join(_format_summary(record) for record in valid)
-        raise SystemExit(f"ambiguous {service_id} instances; pass --pid or --port: {summary}")
+        raise EndpointResolutionError(
+            "AMBIGUOUS_ENDPOINT",
+            f"ambiguous {service_id} instances; pass --pid or --port: {summary}",
+            service_id=service_id,
+            context={
+                "candidates": [
+                    {
+                        "host": record["host"],
+                        "port": record["port"],
+                        "processId": record["processId"],
+                        "instanceId": record["instanceId"],
+                        "projectRoot": record["projectRoot"],
+                        "source": record["source"],
+                    }
+                    for record in valid
+                ]
+            },
+        )
 
     legacy_results: list[dict[str, Any]] = []
     for legacy_port in _legacy_port_candidates(default_port, legacy_ports):
@@ -140,8 +157,10 @@ def _load_scoped_records(project_root: Path, source: str) -> list[dict[str, Any]
 
 
 def _load_global_records(project_root: Path | None) -> list[dict[str, Any]]:
-    path = _local_appdata() / GLOBAL_REGISTRY_FILE
-    records = _normalize_records(_load_json(path), "global-registry", project_root, False)
+    records: list[dict[str, Any]] = []
+    for base_dir in _global_registry_dirs():
+        path = base_dir / GLOBAL_REGISTRY_FILE
+        records.extend(_normalize_records(_load_json(path), "global-registry", project_root, False))
     if project_root is None:
         return records
 
@@ -193,7 +212,11 @@ def _normalize_project_root(raw: Any, project_root: Path | None, fill_missing_ro
     return ""
 
 
-def _resolve_project_root(project: str | None) -> Path | None:
+def _is_unity_project_dir(directory: Path) -> bool:
+    return (directory / PROJECT_PORTS_FILE).exists() or (directory / "ProjectSettings" / "ProjectVersion.txt").exists()
+
+
+def _resolve_project_root(project: str | None, *, service_id: str = "unknown") -> Path | None:
     if project:
         path = _coerce_path(project)
         if path is not None:
@@ -204,10 +227,35 @@ def _resolve_project_root(project: str | None) -> Path | None:
         return None
 
     for current in [cwd, *cwd.parents]:
-        if (current / PROJECT_PORTS_FILE).exists():
+        if _is_unity_project_dir(current):
             return current
-        if (current / "ProjectSettings" / "ProjectVersion.txt").exists():
-            return current
+
+    # Repo root sitting immediately above one or more child Unity projects (skip hidden folders).
+    try:
+        children = sorted(
+            (entry for entry in cwd.iterdir() if entry.is_dir() and not entry.name.startswith(".")),
+            key=lambda entry: entry.name,
+        )
+    except OSError:
+        children = []
+
+    matches: list[Path] = []
+    for child in children:
+        if not _is_unity_project_dir(child):
+            continue
+        resolved = _coerce_path(child)
+        if resolved is not None:
+            matches.append(resolved)
+
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise EndpointResolutionError(
+            "AMBIGUOUS_PROJECT_ROOT",
+            f"multiple Unity projects found under {cwd}; pass --project explicitly",
+            service_id=service_id,
+            context={"cwd": str(cwd), "candidates": [str(candidate) for candidate in matches]},
+        )
     return None
 
 
@@ -219,17 +267,29 @@ def _coerce_path(path: str | Path) -> Path | None:
         return None
 
 
-def _local_appdata() -> Path:
-    # Same folder as Mono's Environment.SpecialFolder.LocalApplicationData, where the Editor writes instances.json.
+def _global_registry_dirs() -> list[Path]:
+    # First entry: Environment.SpecialFolder.LocalApplicationData, where the Editor writes instances.json.
+    # Mono maps it to XDG_DATA_HOME or ~/.local/share off Windows; the rest are fallbacks (ping still checks identity).
+    candidates: list[Path] = []
     if sys.platform == "win32":
         root = os.environ.get("LOCALAPPDATA")
-        if root:
-            return Path(root)
-        return Path.home() / "AppData" / "Local"
-    root = os.environ.get("XDG_DATA_HOME")
-    if root:
-        return Path(root)
-    return Path.home() / ".local" / "share"
+        candidates.append(Path(root) if root else Path.home() / "AppData" / "Local")
+    else:
+        xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+        if xdg:
+            candidates.append(Path(xdg))
+        candidates.append(Path.home() / ".local" / "share")
+        if sys.platform == "darwin":
+            candidates.append(Path.home() / "Library" / "Application Support")
+
+    deduped: list[Path] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        key = str(candidate)
+        if key not in seen:
+            seen.add(key)
+            deduped.append(candidate)
+    return deduped
 
 
 def _load_json(path: Path) -> Any | None:

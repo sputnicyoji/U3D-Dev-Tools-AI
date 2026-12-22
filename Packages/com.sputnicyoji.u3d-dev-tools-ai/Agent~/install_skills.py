@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Copy the bundled agent skills to ~/.claude/skills/<skill> so Claude Code loads them.
+"""Copy the bundled agent skills to ~/.agents/skills/<skill> and ~/.claude/skills/<skill> so agents load them.
 
 Usage:
     python install_skills.py                      # every skill folder that has a SKILL.md
     python install_skills.py unity-ui-observe     # only the named skills
-    python install_skills.py --dest <dir>         # install into <dir>/<skill> instead
+    python install_skills.py --home <dir>         # use <dir> instead of the user home
+    python install_skills.py --dest <dir>         # install only into <dir>/<skill>
 
 Each destination skill folder is deleted and recreated. Copied: SKILL.md, the top-level *.py
-files and references/*.md (test-runner-mcp copies every file in references/).
+files and every file in references/ except .meta and .pyc.
 Run it again after editing a skill. The U3D AI Linker settings page installs skills per project.
 """
 from __future__ import annotations
@@ -18,8 +19,7 @@ import sys
 from pathlib import Path
 
 SKILLS_ROOT = Path(__file__).resolve().parent / "skills"
-# The old PowerShell installer for test-runner-mcp copied every reference file; the other skills copied *.md only.
-COPY_ALL_REFERENCES = {"test-runner-mcp"}
+HOME_ROOTS = (".agents/skills", ".claude/skills")
 
 
 def available_skills() -> list[str]:
@@ -45,7 +45,7 @@ def install(skill: str, dest_root: Path) -> None:
     refs = src / "references"
     if refs.is_dir():
         for path in sorted(refs.iterdir()):
-            if path.is_file() and (skill in COPY_ALL_REFERENCES or path.suffix == ".md"):
+            if path.is_file() and path.suffix not in (".meta", ".pyc"):
                 shutil.copy2(path, dst / "references")
 
     print("done. installed files:")
@@ -55,17 +55,24 @@ def install(skill: str, dest_root: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     known = available_skills()
-    parser = argparse.ArgumentParser(description="Install bundled agent skills for Claude Code.")
+    parser = argparse.ArgumentParser(description="Install the bundled agent skills for local agents.")
     parser.add_argument("skills", nargs="*", metavar="skill", help="skill names (default: all of " + ", ".join(known) + ")")
-    parser.add_argument("--dest", help="destination skills folder (default: ~/.claude/skills)")
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--home", help="home folder that gets .agents/skills and .claude/skills (default: the user home)")
+    where.add_argument("--dest", help="install only into this skills folder")
     args = parser.parse_args(argv)
 
     unknown = [name for name in args.skills if name not in known]
     if unknown:
         parser.error("unknown skill(s): " + ", ".join(unknown))
-    dest_root = Path(args.dest).expanduser() if args.dest else Path.home() / ".claude" / "skills"
-    for skill in args.skills or known:
-        install(skill, dest_root)
+    if args.dest:
+        dest_roots = [Path(args.dest).expanduser()]
+    else:
+        home = Path(args.home).expanduser() if args.home else Path.home()
+        dest_roots = [home / root for root in HOME_ROOTS]
+    for dest_root in dest_roots:
+        for skill in args.skills or known:
+            install(skill, dest_root)
     return 0
 
 

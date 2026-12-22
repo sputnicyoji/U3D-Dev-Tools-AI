@@ -19,6 +19,15 @@ Execute only command ids returned by `commands`.
 Mutating commands require descriptor `mutating=true` and CLI `--allow-mutation`.
 Without both gates, do not execute the mutation.
 
+## HTTP rules
+
+`client.py` already follows these; they matter for hand-written requests.
+
+- `/ping` accepts GET or POST. `/commands` and `/execute` are POST only; GET gets 400 `INVALID_REQUEST`.
+- Every POST needs `Content-Type: application/json`, otherwise 403 `INVALID_CONTENT_TYPE`.
+- Any `Origin` header gets 403 `CROSS_ORIGIN_REJECTED`.
+- The `Host` name must be `127.0.0.1`, `localhost` or `[::1]` (any port, so adb forwards work), otherwise 403 `HOST_REJECTED`.
+
 ## Endpoint resolution
 
 Editor diagnostics should use `python client.py --project <unity-project-root> ping`.

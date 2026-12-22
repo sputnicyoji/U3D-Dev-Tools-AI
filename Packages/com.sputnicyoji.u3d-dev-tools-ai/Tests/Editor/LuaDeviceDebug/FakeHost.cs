@@ -45,7 +45,7 @@ namespace Yoji.LuaDeviceDebug.Tests
             return new JObject
             {
                 ["command"] = command,
-                ["args"] = JObject.Parse(argsJson),
+                ["args"] = new JRaw(argsJson),
                 ["allowMutation"] = allowMutation,
             }.ToString();
         }

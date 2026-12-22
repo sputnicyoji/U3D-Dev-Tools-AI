@@ -26,9 +26,10 @@ Observation and interaction cover display 0 only; canvases targeting other displ
    A world target that carries a world-space canvas button reports that button as `targetId`; check its layer's `renderMode`.
    Completion: you can say whether a guide is active and what it lets through.
 
-3. Read the controls.
-   Run `snapshot` (add `--all` only when you need non-interactive graphics).
-   For a control, read `visible`, `interactable`, `hitTop` and `coveredBy`.
+3. Read the controls (and adjust resolution if testing layouts).
+   Use `viewport --size W H` (`viewport --reset` when done) to switch fixed GameView dimensions with PlayMode settle frames.
+   Run `snapshot` (add `--all` only when you need non-interactive graphics, `--detail visual` for `sprite` and `fontSize`).
+   Read `meta.safeArea`, per-layer `scaler`, and per-node `visible`, `interactable`, `hitTop`, `coveredBy`, plus sparse `clipped`/`visibleRect`, `textOverflow`, and `value` when present.
    `hitTop=false` with `coveredBy=<id>` names exactly what sits on top.
    Completion: the control id and its four flags are known.
 
@@ -38,10 +39,11 @@ Observation and interaction cover display 0 only; canvases targeting other displ
    Completion: the top hit and the click receiver are known.
 
 5. Act only through the same hit test (Play mode).
-   Run `act --id <node id>` to click, or `act --id <id> --to <x> <y>` to drag.
-   It recomputes the hit first and refuses (`acted=false`, `reason`, exit code 2) when a real touch could not reach the control:
-   `covered` (with `coveredBy`), `offscreen`, `not_interactable`, `not_playing`, `no_event_system` and others.
-   `ambiguous` means the id exists in two scenes: pass `--iid` from the same snapshot.
+   Run `act --id <node id>` to click, or `act --id <id> --to-id <dest id>` (or `--to <x> <y>`) to drag.
+   It runs in the PlayMode game frame and recomputes the hit first, refusing (`acted=false`, `reason`, exit code 2) when a real touch could not reach the source or drag destination:
+   `covered` (`coveredBy`), `offscreen`, `not_interactable`, `not_playing`, `no_event_system`, and for drags `to_not_found`, `to_ambiguous`, `to_not_ui`, `to_offscreen`, `to_covered` (`toCoveredBy`).
+   `ambiguous` / `to_ambiguous` means the id exists in multiple scenes: pass `--iid` / `--to-iid` from the same snapshot.
+   Use `wait --id <id> --until clickable|visible|gone` (or `--text-contains` / `--text-equals` / `--guide active|inactive`) instead of fixed sleeps to synchronize on advancing PlayMode frames (exit code 2 on `timeout`).
    Events land in one frame: long-press, double-click and frame-timed handlers are not emulated.
    Completion: `acted=true` and a fresh `snapshot` shows the state you expected.
 
@@ -59,8 +61,8 @@ Observation and interaction cover display 0 only; canvases targeting other displ
    Quote the ids and flags you relied on, not the whole snapshot.
    Use a screenshot only for visual checks the snapshot cannot express (art, layout polish).
    Completion: the answer can be reproduced from the quoted fields.
-   For saved evidence use `python evidence.py act --dir <dir> --label <text> --project <root> -- <world args>` or `python evidence.py shot --dir <dir> --label <text> --project <root>` (same commands on every platform).
-   Files are numbered `<NNN>-<label>.json/.png` in run order and never overwritten; `--seq N` on an existing number refuses (exit 3) unless `--force`.
+   For saved evidence use `python evidence.py act --dir <dir> --label <text> [--project <root>] [--mode ui|world] [--snapshot] -- <act/world args>` or `python evidence.py shot --dir <dir> --label <text> [--project <root>] [--snapshot]`.
+   Files are numbered `<NNN>-<label>.json/.png/.frame.json` (plus `.snapshot.json` with `--snapshot`) in run order and never overwritten; `--seq N` on an existing number refuses (exit 3) unless `--force`.
    `<NNN>-<label>.frame.json` holds `frameBefore`/`frameAfter`: compare them with the act's frames before calling a screenshot stale.
 
 ## Fallback

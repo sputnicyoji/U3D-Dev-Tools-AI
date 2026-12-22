@@ -35,14 +35,15 @@ def post(args: argparse.Namespace, path: str, body: dict[str, Any]) -> dict[str,
     return request(args, path, json.dumps({k: v for k, v in body.items() if v is not None}).encode("utf-8"))
 
 
-def request(args: argparse.Namespace, path: str, data: bytes | None) -> dict[str, Any]:
+def request(args: argparse.Namespace, path: str, data: bytes | None, *, socket_timeout: float | None = None) -> dict[str, Any]:
+    effective_timeout = max(args.timeout, socket_timeout) if socket_timeout is not None else args.timeout
     host, port, source = resolve_endpoint(
-        SERVICE_ID, args.host, args.port, DEFAULT_PORT, args.project, args.pid, args.timeout, LEGACY_PORTS
+        SERVICE_ID, args.host, args.port, DEFAULT_PORT, args.project, args.pid, effective_timeout, LEGACY_PORTS
     )
     req = urllib.request.Request(f"http://{host}:{port}{path}", data=data,
                                  headers={"Content-Type": "application/json"} if data is not None else {})
     try:
-        with urllib.request.urlopen(req, timeout=args.timeout) as resp:
+        with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         reason = getattr(e, "reason", e)
@@ -50,9 +51,19 @@ def request(args: argparse.Namespace, path: str, data: bytes | None) -> dict[str
                                        "context": {"port": port, "source": source}}}
 
 
+def post_with_timeout(args: argparse.Namespace, path: str, body: dict[str, Any], socket_timeout: float) -> dict[str, Any]:
+    return request(
+        args,
+        path,
+        json.dumps({k: v for k, v in body.items() if v is not None}).encode("utf-8"),
+        socket_timeout=socket_timeout,
+    )
+
+
 def cmd_snapshot(args: argparse.Namespace) -> dict[str, Any]:
     return get(args, "/ui/snapshot", {
         "include": "all" if args.all else None,
+        "detail": args.detail,
         "max": args.max,
         "offset": args.offset,
         "step": args.step,
@@ -79,9 +90,13 @@ def point(xy: list[float] | None) -> dict[str, float] | None:
 
 
 def cmd_act(args: argparse.Namespace) -> dict[str, Any]:
-    action = "drag" if args.to else "click"
+    if args.to and args.to_id:
+        return {"ok": False, "error": {"type": "ArgumentException", "message": "--to and --to-id are mutually exclusive"}}
+    if args.to_iid is not None and not args.to_id:
+        return {"ok": False, "error": {"type": "ArgumentException", "message": "--to-iid requires --to-id"}}
+    action = "drag" if (args.to or args.to_id) else "click"
     return post(args, "/ui/act", {"id": args.id, "iid": args.iid, "action": action, "at": point(args.at),
-                                  "to": point(args.to), "steps": args.steps})
+                                  "to": point(args.to), "toId": args.to_id, "toIid": args.to_iid, "steps": args.steps})
 
 
 def cmd_world(args: argparse.Namespace) -> dict[str, Any]:
@@ -96,6 +111,42 @@ def cmd_world(args: argparse.Namespace) -> dict[str, Any]:
                                   "camera": args.camera})
 
 
+def cmd_viewport(args: argparse.Namespace) -> dict[str, Any]:
+    has_size = args.size is not None
+    has_wh = args.w is not None or args.h is not None
+    if args.reset and (has_size or has_wh):
+        return {"ok": False, "error": {"type": "ArgumentException", "message": "--reset cannot be combined with --size/--w/--h"}}
+    if has_size and has_wh:
+        return {"ok": False, "error": {"type": "ArgumentException", "message": "--size and --w/--h are mutually exclusive"}}
+    if has_wh and (args.w is None or args.h is None):
+        return {"ok": False, "error": {"type": "ArgumentException", "message": "--w and --h must both be provided"}}
+    if args.reset:
+        return post(args, "/ui/viewport", {"reset": True})
+    if has_size:
+        return post(args, "/ui/viewport", {"w": args.size[0], "h": args.size[1]})
+    if has_wh:
+        return post(args, "/ui/viewport", {"w": args.w, "h": args.h})
+    return get(args, "/ui/viewport", {})
+
+
+def cmd_wait(args: argparse.Namespace) -> dict[str, Any]:
+    timeout_ms = args.timeout_ms
+    return post_with_timeout(
+        args,
+        "/ui/wait",
+        {
+            "id": args.id,
+            "iid": args.iid,
+            "until": args.until,
+            "textContains": args.text_contains,
+            "textEquals": args.text_equals,
+            "guide": args.guide,
+            "timeoutMs": timeout_ms,
+        },
+        socket_timeout=(timeout_ms or 5000) / 1000.0 + 5.0,
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="client.py", description="Semantic uGUI observation (read-only)")
     p.add_argument("--host", default=DEFAULT_HOST)
@@ -107,6 +158,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("snapshot", help="layers stack + interactive nodes (hitTop/coveredBy) + guide")
     sp.add_argument("--all", action="store_true", help="every Graphic, not only interactive controls")
+    sp.add_argument("--detail", choices=["visual"], help="opt-in visual asset metadata (sprite, fontSize)")
     sp.add_argument("--max", type=int, help="page size (server default 500)")
     sp.add_argument("--offset", type=int, help="page start")
     sp.add_argument("--step", type=int, help="guide hole probe grid in pixels (default 24)")
@@ -121,11 +173,13 @@ def build_parser() -> argparse.ArgumentParser:
     sh.add_argument("--y", type=float, required=True)
     sh.set_defaults(func=cmd_hit)
 
-    sa = sub.add_parser("act", help="click (or drag with --to) a control by snapshot id; refused if a real click could not reach it")
+    sa = sub.add_parser("act", help="click (or drag with --to or --to-id) a control by snapshot id; refused if a real click could not reach it")
     sa.add_argument("--id", required=True, help="node id from snapshot")
     sa.add_argument("--iid", type=int, help="node iid from the same snapshot, to pick one of several objects sharing an id")
     sa.add_argument("--at", type=float, nargs=2, metavar=("X", "Y"), help="press point inside the control (default: its center)")
     sa.add_argument("--to", type=float, nargs=2, metavar=("X", "Y"), help="drag to this screen point instead of clicking")
+    sa.add_argument("--to-id", help="drag to this destination node id (mutually exclusive with --to)")
+    sa.add_argument("--to-iid", type=int, help="destination node iid to disambiguate --to-id")
     sa.add_argument("--steps", type=int, help="drag move events (default 8)")
     sa.set_defaults(func=cmd_act)
 
@@ -145,6 +199,23 @@ def build_parser() -> argparse.ArgumentParser:
     sw.add_argument("--steps", type=int, help="frames for the move/scroll/pinch")
     sw.add_argument("--camera", help="scene path of the camera to project with (default: Camera.main, then by depth)")
     sw.set_defaults(func=cmd_world)
+
+    svp = sub.add_parser("viewport", help="query or set fixed GameView pixel resolution, or --reset back to the prior preset")
+    svp.add_argument("--size", type=int, nargs=2, metavar=("W", "H"), help="switch GameView to fixed WxH pixels")
+    svp.add_argument("--w", type=int, help="width in pixels (pair with --h)")
+    svp.add_argument("--h", type=int, help="height in pixels (pair with --w)")
+    svp.add_argument("--reset", action="store_true", help="restore saved preset and remove temporary slot")
+    svp.set_defaults(func=cmd_viewport)
+
+    swait = sub.add_parser("wait", help="wait per PlayMode frame until a deterministic UI or guide predicate holds")
+    swait.add_argument("--id", help="target node id for --until / --text-contains / --text-equals")
+    swait.add_argument("--iid", type=int, help="node iid to disambiguate --id")
+    swait.add_argument("--until", choices=["clickable", "visible", "gone"], help="node state predicate")
+    swait.add_argument("--text-contains", help="substring match on node text")
+    swait.add_argument("--text-equals", help="exact match on node text")
+    swait.add_argument("--guide", choices=["active", "inactive"], help="guide state predicate (cannot combine with --id)")
+    swait.add_argument("--timeout-ms", type=int, default=5000, help="bounded timeout in milliseconds (1..15000, default 5000)")
+    swait.set_defaults(func=cmd_wait)
     return p
 
 
@@ -167,6 +238,9 @@ def main() -> int:
         return 2
     # world：被拒或点中的不是目标（hit_mismatch / unverified）都带 reason
     if args.cmd == "world" and (result.get("result") or {}).get("reason"):
+        return 2
+    # wait：超时（satisfied=false）同样以退出码 2 区分传输/参数错误
+    if args.cmd == "wait" and not (result.get("result") or {}).get("satisfied"):
         return 2
     return 0
 

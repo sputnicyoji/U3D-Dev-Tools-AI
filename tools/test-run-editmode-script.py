@@ -5,9 +5,12 @@
 - Exit code 199 (licensing client unavailable) is reported as a license failure, not a compile failure.
 - A missing result XML with a healthy licensing handshake in the log is a compile failure.
 - Temp/UnityLockfile is removed only when no Unity holds it.
+- --mode PlayMode runs without -nographics, --test-filter reaches Unity, and zero tests is not green.
+- A PlayMode Editor that hangs after writing its results is killed and its results still count.
 """
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -20,7 +23,7 @@ SCRIPT = ROOT / "tools" / "run-editmode.py"
 VERSION = "6000.3.12f1"
 
 FAKE_UNITY = r'''
-import sys, pathlib
+import sys, pathlib, time
 args = sys.argv[1:]
 def arg(name):
     return args[args.index(name) + 1]
@@ -43,8 +46,12 @@ if mode == "compile":
 (project / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 9999.0.0f1\n")
 (project / "ProjectSettings" / "ProjectSettings.asset").write_text("upgraded\n")
 log.write_text("ok\n")
+total = 0 if mode == "empty" else 1
 pathlib.Path(arg("-testResults")).write_text(
-    '<?xml version="1.0"?><test-run total="1" passed="1" failed="0" skipped="0" result="Passed"></test-run>')
+    f'<?xml version="1.0"?><test-run total="{total}" passed="{total}" failed="0" skipped="0" result="Passed"></test-run>')
+if mode == "hang":
+    log.write_text("[Licensing::IpcConnector] LicenseClient-user channel disconnected successfully.\n")
+    time.sleep(60)
 sys.exit(0)
 '''
 
@@ -73,14 +80,14 @@ def make_sandbox() -> tuple[Path, Path]:
     return tmp, project
 
 
-def run(tmp: Path, project: Path, mode: str) -> subprocess.CompletedProcess:
+def run(tmp: Path, project: Path, mode: str, *extra: str) -> subprocess.CompletedProcess:
     (editor_dir(tmp) / "mode.txt").write_text(mode)
     env = dict(os.environ, U3D_EDITOR_ROOTS=str(tmp / "Editors"))
     env.pop("UNITY_EXE", None)
     env.pop("UNITY_EDITOR_PATH", None)
     return subprocess.run(
         [sys.executable, "-B", str(SCRIPT), "--project", str(project),
-         "--editor-version", VERSION, "--timeout-sec", "60"],
+         "--editor-version", VERSION, "--timeout-sec", "60", *extra],
         capture_output=True, text=True, env=env)
 
 
@@ -95,6 +102,9 @@ def test_editor_version_is_used_and_project_settings_are_restored() -> None:
         assert f"m_EditorVersion: {VERSION}" in seen, seen
         seen_args = (editor_dir(tmp) / "seen-args.txt").read_text().splitlines()
         assert "-runTests" in seen_args and "-quit" not in seen_args, seen_args
+        assert seen_args[seen_args.index("-testPlatform") + 1] == "EditMode" and "-nographics" in seen_args, seen_args
+        assert "-testFilter" not in seen_args, seen_args
+        assert len(list((project / "TestResults").glob("editmode-*.xml"))) == 1
         assert (project / "Assets").is_dir()
         assert (project / "ProjectSettings" / "ProjectVersion.txt").read_text() == "m_EditorVersion: 2022.3.62f2c1\n"
         assert (project / "ProjectSettings" / "ProjectSettings.asset").read_text() == "original\n"
@@ -153,12 +163,59 @@ def test_stale_lockfile_is_removed_but_a_held_one_stops_the_run() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_playmode_keeps_graphics_and_forwards_the_filter() -> None:
+    tmp, project = make_sandbox()
+    try:
+        result = run(tmp, project, "pass", "--mode", "PlayMode", "--test-filter", "My.Tests;Other Test")
+        assert result.returncode == 0, result.stdout + result.stderr
+        seen_args = (editor_dir(tmp) / "seen-args.txt").read_text().splitlines()
+        assert seen_args[seen_args.index("-testPlatform") + 1] == "PlayMode", seen_args
+        assert "-nographics" not in seen_args, seen_args
+        assert seen_args[seen_args.index("-testFilter") + 1] == "My.Tests;Other Test", seen_args
+        assert len(list((project / "TestResults").glob("playmode-*.xml"))) == 1
+        assert (project / "ProjectSettings" / "ProjectSettings.asset").read_text() == "original\n"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_a_run_without_tests_is_not_green() -> None:
+    tmp, project = make_sandbox()
+    try:
+        result = run(tmp, project, "empty", "--test-filter", "Nothing.Matches")
+        out = result.stdout + result.stderr
+        assert result.returncode == 2, out
+        assert "no test ran" in out, out
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_hung_playmode_shutdown_is_killed_and_results_still_count() -> None:
+    if os.name == "nt":
+        return  # Unity.cmd: killing cmd.exe would leave the fake Unity sleeping
+    tmp, project = make_sandbox()
+    try:
+        spec = importlib.util.spec_from_file_location("run_editmode", SCRIPT)
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        script.SHUTDOWN_GRACE_SEC = 0
+        (editor_dir(tmp) / "mode.txt").write_text("hang")
+        unity = editor_dir(tmp) / "Unity"
+        assert script.run_unity(unity, project, tmp / "r.xml", tmp / "r.log", 30, "PlayMode", "") == 0
+        (tmp / "r.xml").unlink()
+        assert script.run_unity(unity, project, tmp / "r.xml", tmp / "r.log", 3, "EditMode", "") == 4, "EditMode only has the timeout"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     for test in [
         test_editor_version_is_used_and_project_settings_are_restored,
         test_exit_199_is_reported_as_license_failure_and_settings_restored,
         test_compile_failure_is_not_mistaken_for_a_license_failure,
         test_stale_lockfile_is_removed_but_a_held_one_stops_the_run,
+        test_playmode_keeps_graphics_and_forwards_the_filter,
+        test_a_run_without_tests_is_not_green,
+        test_hung_playmode_shutdown_is_killed_and_results_still_count,
     ]:
         test()
         print("OK", test.__name__)

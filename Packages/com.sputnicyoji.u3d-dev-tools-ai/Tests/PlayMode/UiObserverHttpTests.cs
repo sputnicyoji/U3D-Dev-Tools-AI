@@ -21,15 +21,20 @@ namespace Yoji.EditorDebug.Tests
         private int m_PreviousSize;
         private int m_AddedSizeIndex;
 
+        private const string k_DeferTestKey = "__u3d_http_defer_test";
+
         [TearDown]
         public void TearDown()
         {
+            PlayerPrefs.DeleteKey(k_DeferTestKey);
             if (m_Root != null) Object.DestroyImmediate(m_Root);
             if (m_EventRoot != null) Object.DestroyImmediate(m_EventRoot);
             if (m_View == null) return;
             m_View.GetType().GetProperty("selectedSizeIndex", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).SetValue(m_View, m_PreviousSize);
             // RemoveCustomSize takes a total index (builtin + custom), not a custom-list index.
             m_Group.GetType().GetMethod("RemoveCustomSize").Invoke(m_Group, new object[] { m_AddedSizeIndex });
+            // NUnit reuses this instance for every test, and only some tests call SetViewport.
+            m_View = null;
         }
 
         [UnityTest]
@@ -76,6 +81,225 @@ namespace Yoji.EditorDebug.Tests
             var node = Node(snapshot, "HttpViewport/Button");
             Assert.That(node, Is.Not.Null, snapshot.ToString());
             Assert.That((bool)node["hitTop"], Is.True);
+
+            // Live /ui/act runs in PlayMode game frame matching the 1080x1920 GameView
+            int clicked = 0;
+            button.GetComponent<Button>().onClick.AddListener(() => clicked++);
+            var actTask = Task.Run(() => PostJson(port, "/ui/act", new JObject { ["id"] = "HttpViewport/Button" }));
+            while (!actTask.IsCompleted) yield return null;
+            var actReply = actTask.GetAwaiter().GetResult();
+            Assert.That((bool)actReply["ok"], Is.True, actReply.ToString());
+            Assert.That((bool)actReply["result"]["acted"], Is.True, actReply.ToString());
+            Assert.That(clicked, Is.EqualTo(1));
+
+            // Semantic --to-id drag over HTTP in PlayMode game frame
+            var dragSrc = new GameObject("DragSrc", typeof(RectTransform), typeof(Image), typeof(TestDragReceiver));
+            dragSrc.transform.SetParent(root.transform, false);
+            var srcRt = dragSrc.GetComponent<RectTransform>();
+            srcRt.anchorMin = srcRt.anchorMax = new Vector2(0.2f, 0.2f);
+            srcRt.sizeDelta = new Vector2(120, 120);
+
+            var dropDst = new GameObject("DropDst", typeof(RectTransform), typeof(Image), typeof(TestPointerRecorder));
+            dropDst.transform.SetParent(root.transform, false);
+            var dstRt = dropDst.GetComponent<RectTransform>();
+            dstRt.anchorMin = dstRt.anchorMax = new Vector2(0.8f, 0.2f);
+            dstRt.sizeDelta = new Vector2(120, 120);
+            yield return null;
+
+            var dragTask = Task.Run(() => PostJson(port, "/ui/act", new JObject
+            {
+                ["id"] = "HttpViewport/DragSrc",
+                ["action"] = "drag",
+                ["toId"] = "HttpViewport/DropDst",
+            }));
+            while (!dragTask.IsCompleted) yield return null;
+            var dragReply = dragTask.GetAwaiter().GetResult();
+            Assert.That((bool)dragReply["ok"], Is.True, dragReply.ToString());
+            Assert.That((bool)dragReply["result"]["acted"], Is.True, dragReply.ToString());
+            Assert.That((string)dragReply["result"]["dropHandler"], Is.EqualTo("HttpViewport/DropDst"));
+            Assert.That(dropDst.GetComponent<TestPointerRecorder>().Drops, Is.EqualTo(1));
+        }
+
+        [UnityTest]
+        public IEnumerator HttpViewport_QueriesSwitchesSettlesAndResetsCleanly()
+        {
+            var root = new GameObject("ViewportRoot", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            m_Root = root;
+            root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = root.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1080, 1920);
+            scaler.matchWidthOrHeight = 0.5f;
+            yield return null;
+
+            int port = (int)System.Type.GetType("Yoji.EditorDebug.EditorDebugMCP, Yoji.EditorDebug.Editor")
+                .GetField("s_Port", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+
+            System.Exception failure = null;
+            JObject initial = null;
+            JObject portrait = null;
+            JObject landscape = null;
+            JObject reset = null;
+
+            var queryTask = Task.Run(() => ReadRaw(port, "/ui/viewport"));
+            while (!queryTask.IsCompleted) yield return null;
+            try { initial = queryTask.GetAwaiter().GetResult(); }
+            catch (System.Exception ex) { failure = ex; }
+
+            if (failure == null)
+            {
+                var portraitTask = Task.Run(() => PostJson(port, "/ui/viewport", new JObject { ["w"] = 1081, ["h"] = 1921 }));
+                while (!portraitTask.IsCompleted) yield return null;
+                try { portrait = portraitTask.GetAwaiter().GetResult(); }
+                catch (System.Exception ex) { failure = ex; }
+            }
+
+            if (failure == null)
+            {
+                var landscapeTask = Task.Run(() => PostJson(port, "/ui/viewport", new JObject { ["w"] = 1280, ["h"] = 720 }));
+                while (!landscapeTask.IsCompleted) yield return null;
+                try { landscape = landscapeTask.GetAwaiter().GetResult(); }
+                catch (System.Exception ex) { failure = ex; }
+            }
+
+            var resetTask = Task.Run(() => PostJson(port, "/ui/viewport", new JObject { ["reset"] = true }));
+            while (!resetTask.IsCompleted) yield return null;
+            try { reset = resetTask.GetAwaiter().GetResult(); }
+            catch (System.Exception ex) { if (failure == null) failure = ex; }
+
+            if (failure != null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+
+            Assert.That((bool)initial["ok"], Is.True, initial.ToString());
+            int initialIndex = (int)initial["result"]["selectedIndex"];
+            Assert.That((bool)portrait["ok"], Is.True, portrait.ToString());
+            Assert.That((int)portrait["result"]["screen"]["w"], Is.EqualTo(1081), portrait.ToString());
+            Assert.That((int)portrait["result"]["screen"]["h"], Is.EqualTo(1921), portrait.ToString());
+            Assert.That((bool)portrait["result"]["customSlotActive"], Is.True, portrait.ToString());
+
+            Assert.That((bool)landscape["ok"], Is.True, landscape.ToString());
+            Assert.That((int)landscape["result"]["screen"]["w"], Is.EqualTo(1280), landscape.ToString());
+            Assert.That((int)landscape["result"]["screen"]["h"], Is.EqualTo(720), landscape.ToString());
+
+            Assert.That((bool)reset["ok"], Is.True, reset.ToString());
+            Assert.That((bool)reset["result"]["customSlotActive"], Is.False, reset.ToString());
+            Assert.That((int)reset["result"]["selectedIndex"], Is.EqualTo(initialIndex), reset.ToString());
+        }
+
+        [UnityTest]
+        public IEnumerator HttpWait_EvaluatesDelayedCoroutinesAndBoundedTimeouts()
+        {
+            var root = new GameObject("WaitRoot", typeof(Canvas), typeof(GraphicRaycaster));
+            m_Root = root;
+            root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            if (EventSystem.current == null)
+                m_EventRoot = new GameObject("WaitEvents", typeof(EventSystem));
+
+            var btnGo = new GameObject("ClaimBtn", typeof(RectTransform), typeof(Image), typeof(Button));
+            btnGo.transform.SetParent(root.transform, false);
+            var btnRt = btnGo.GetComponent<RectTransform>();
+            btnRt.anchorMin = btnRt.anchorMax = new Vector2(0.5f, 0.5f);
+            btnRt.sizeDelta = new Vector2(180, 80);
+
+            var labelGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            labelGo.transform.SetParent(btnGo.transform, false);
+            var labelText = labelGo.GetComponent<Text>();
+            labelText.text = "Loading...";
+
+            var blockerGo = new GameObject("Cover", typeof(RectTransform), typeof(TestGuideMask));
+            blockerGo.transform.SetParent(root.transform, false);
+            var blockerRt = blockerGo.GetComponent<RectTransform>();
+            blockerRt.anchorMin = Vector2.zero;
+            blockerRt.anchorMax = Vector2.one;
+            blockerRt.offsetMin = blockerRt.offsetMax = Vector2.zero;
+
+            yield return null;
+            int port = (int)System.Type.GetType("Yoji.EditorDebug.EditorDebugMCP, Yoji.EditorDebug.Editor")
+                .GetField("s_Port", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+
+            // Flip cover off & update text while the wait is already polling. Real time, not frames: batch mode runs
+            // several frames before the HTTP request arrives.
+            var runner = root.AddComponent<TestPointerRecorder>();
+            runner.StartCoroutine(FlipAfterSeconds(blockerGo, labelText, .5f, "Ready!"));
+
+            var clickTask = Task.Run(() => PostJson(port, "/ui/wait", new JObject
+            {
+                ["id"] = "WaitRoot/ClaimBtn",
+                ["until"] = "clickable",
+                ["timeoutMs"] = 5000,
+            }));
+            while (!clickTask.IsCompleted) yield return null;
+            var clickReply = clickTask.GetAwaiter().GetResult();
+            Assert.That((bool)clickReply["ok"], Is.True, clickReply.ToString());
+            Assert.That((bool)clickReply["result"]["satisfied"], Is.True, clickReply.ToString());
+            Assert.That((int)clickReply["result"]["frames"], Is.GreaterThanOrEqualTo(2));
+
+            var textTask = Task.Run(() => PostJson(port, "/ui/wait", new JObject
+            {
+                ["id"] = "WaitRoot/ClaimBtn",
+                ["textContains"] = "Ready",
+                ["timeoutMs"] = 2000,
+            }));
+            while (!textTask.IsCompleted) yield return null;
+            var textReply = textTask.GetAwaiter().GetResult();
+            Assert.That((bool)textReply["result"]["satisfied"], Is.True, textReply.ToString());
+
+            var guideTask = Task.Run(() => PostJson(port, "/ui/wait", new JObject
+            {
+                ["guide"] = "inactive",
+                ["timeoutMs"] = 2000,
+            }));
+            while (!guideTask.IsCompleted) yield return null;
+            var guideReply = guideTask.GetAwaiter().GetResult();
+            Assert.That((bool)guideReply["result"]["satisfied"], Is.True, guideReply.ToString());
+
+            // Unmet predicate times out within bounded timeoutMs and returns last observation
+            var timeoutTask = Task.Run(() => PostJson(port, "/ui/wait", new JObject
+            {
+                ["id"] = "WaitRoot/ClaimBtn",
+                ["until"] = "gone",
+                ["timeoutMs"] = 120,
+            }));
+            while (!timeoutTask.IsCompleted) yield return null;
+            var timeoutReply = timeoutTask.GetAwaiter().GetResult();
+            Assert.That((bool)timeoutReply["ok"], Is.True, timeoutReply.ToString());
+            Assert.That((bool)timeoutReply["result"]["satisfied"], Is.False, timeoutReply.ToString());
+            Assert.That((string)timeoutReply["result"]["reason"], Is.EqualTo("timeout"));
+            Assert.That((string)timeoutReply["result"]["last"]["id"], Is.EqualTo("WaitRoot/ClaimBtn"));
+        }
+
+        [UnityTest]
+        public IEnumerator Invoke_DeferExecutesOnEditorUpdateOverHttp()
+        {
+            PlayerPrefs.DeleteKey(k_DeferTestKey);
+            var port = (int)System.Type.GetType("Yoji.EditorDebug.EditorDebugMCP, Yoji.EditorDebug.Editor").GetField("s_Port", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+            var req = new JObject
+            {
+                ["type"] = "UnityEngine.PlayerPrefs, UnityEngine.CoreModule",
+                ["member"] = "SetString",
+                ["kind"] = "call",
+                ["args"] = new JArray(k_DeferTestKey, "ran"),
+                ["defer"] = true,
+            };
+
+            var task = Task.Run(() => PostJson(port, "/invoke", req));
+            while (!task.IsCompleted) yield return null;
+            var reply = task.GetAwaiter().GetResult();
+            Assert.That((bool)reply["ok"], Is.True, reply.ToString());
+            Assert.That((bool)reply["deferred"], Is.True, reply.ToString());
+
+            var deadline = UnityEditor.EditorApplication.timeSinceStartup + 5;
+            while (PlayerPrefs.GetString(k_DeferTestKey, "") != "ran" && UnityEditor.EditorApplication.timeSinceStartup < deadline)
+                yield return null;
+
+            Assert.That(PlayerPrefs.GetString(k_DeferTestKey, ""), Is.EqualTo("ran"));
+        }
+
+        private static IEnumerator FlipAfterSeconds(GameObject cover, Text label, float seconds, string nextText)
+        {
+            yield return new WaitForSecondsRealtime(seconds);
+            cover.SetActive(false);
+            label.text = nextText;
         }
 
         [UnityTest]
@@ -213,6 +437,30 @@ namespace Yoji.EditorDebug.Tests
                 WriteReceipt(receipt, new JObject { ["request"] = path, ["body"] = body, ["response"] = result });
                 return result;
             }
+        }
+
+        private static JObject ReadRaw(int port, string path)
+        {
+            var request = WebRequest.CreateHttp("http://127.0.0.1:" + port + path);
+            request.Timeout = 15000;
+            using (var response = request.GetResponse())
+            using (var reader = new System.IO.StreamReader(response.GetResponseStream()))
+                return JObject.Parse(reader.ReadToEnd());
+        }
+
+        private static JObject PostJson(int port, string path, JObject body)
+        {
+            var request = WebRequest.CreateHttp("http://127.0.0.1:" + port + path);
+            request.Method = "POST";
+            request.ContentType = "application/json; charset=utf-8";
+            request.Timeout = 15000;
+            var bytes = System.Text.Encoding.UTF8.GetBytes(body.ToString(Newtonsoft.Json.Formatting.None));
+            request.ContentLength = bytes.Length;
+            using (var stream = request.GetRequestStream())
+                stream.Write(bytes, 0, bytes.Length);
+            using (var response = request.GetResponse())
+            using (var reader = new System.IO.StreamReader(response.GetResponseStream()))
+                return JObject.Parse(reader.ReadToEnd());
         }
     }
 }

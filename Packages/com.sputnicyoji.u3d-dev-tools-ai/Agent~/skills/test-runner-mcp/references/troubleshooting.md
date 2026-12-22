@@ -1,9 +1,11 @@
 # Test Runner MCP troubleshooting
 
-## Ping timeout
+## Ping timeout / Endpoint errors
 
 Check the exact resolver command first.
 Prefer `--project` so `.u3d-ai-linker/ports.json` can select the matching Editor.
+When `--project` is omitted and upward search finds no Unity project, one level of direct non-hidden subdirectories is checked; multiple child projects raise `AMBIGUOUS_PROJECT_ROOT` (pass `--project`).
+Multiple live matching Editors raise `AMBIGUOUS_ENDPOINT` (pass `--pid` or `--port`).
 Use `--pid` when several Editors share a project path.
 Use `--port` only when the endpoint is already known.
 

@@ -45,6 +45,12 @@ namespace Yoji.EditorDebug.Ui
             AssemblyReloadEvents.beforeAssemblyReload += OnBeforeReload;
         }
 
+        private static void QueueLiveFrameIfNeeded(bool live)
+        {
+            if (live && EditorApplication.isPlaying && !EditorApplication.isPaused)
+                EditorApplication.QueuePlayerLoopUpdate();
+        }
+
         private static void Tick()
         {
             s_Active?.Step();
@@ -470,6 +476,7 @@ namespace Yoji.EditorDebug.Ui
             private GameObject m_ReportedHit;
             private bool m_Finished;
             private bool m_Live;
+            private bool m_HoldsBackground;
 
             public int FrameCount => m_Frames.Count;
 
@@ -503,7 +510,11 @@ namespace Yoji.EditorDebug.Ui
                     // 开始这一帧不喂：本帧的游戏 Update 可能已跑完一半，下一个帧号才是第一帧
                     m_LastFrame = m_Clock();
                     if (live && !m_Finished)
+                    {
                         InstallDriver();
+                        m_HoldsBackground = UiBackgroundScope.Acquire();
+                        QueueLiveFrameIfNeeded(true);
+                    }
                 }
                 catch (Exception error)
                 {
@@ -520,7 +531,10 @@ namespace Yoji.EditorDebug.Ui
                 {
                     int frame = m_Clock();
                     if (frame == m_LastFrame)
+                    {
+                        QueueLiveFrameIfNeeded(m_Live);
                         return;
+                    }
                     m_LastFrame = frame;
 
                     if (m_Index > 0 && m_Frames[m_Index - 1].Phase == ScriptedPointerPhase.Up && !m_Captured)
@@ -529,6 +543,7 @@ namespace Yoji.EditorDebug.Ui
                     {
                         m_Pointer.Apply(m_Frames[m_Index]);
                         m_Index++;
+                        QueueLiveFrameIfNeeded(m_Live);
                         return;
                     }
                     if (!m_Captured)
@@ -593,6 +608,11 @@ namespace Yoji.EditorDebug.Ui
                 if (m_Finished)
                     return;
                 m_Finished = true;
+                if (m_HoldsBackground)
+                {
+                    m_HoldsBackground = false;
+                    UiBackgroundScope.Release();
+                }
                 if (ReferenceEquals(s_Active, this))
                     s_Active = null;
                 try { if (m_Live) RemoveDriver(); }

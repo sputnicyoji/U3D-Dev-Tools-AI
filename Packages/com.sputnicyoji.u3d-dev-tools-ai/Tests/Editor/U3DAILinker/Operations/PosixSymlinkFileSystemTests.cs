@@ -7,17 +7,17 @@ using Yoji.U3DAILinker.Operations;
 namespace Yoji.U3DAILinker.Tests
 {
     /// Real file-system checks for the macOS/Linux symlink manager.
-    public class UnixSymlinkManagerTests
+    public class PosixSymlinkFileSystemTests
     {
         private string m_Root;
         private string m_Target;
         private string m_Link;
-        private UnixSymlinkManager m_Links;
+        private IJunctionManager m_Links;
 
         [SetUp] public void SetUp()
         {
             if (Application.platform == RuntimePlatform.WindowsEditor)
-                Assert.Ignore("UnixSymlinkManager is only used off Windows.");
+                Assert.Ignore("PosixSymlinkManager is only used off Windows.");
 
             m_Root = Path.Combine(Path.GetTempPath(), "u3dlink_symlink_" + Guid.NewGuid().ToString("N"));
             m_Target = Path.Combine(m_Root, "target");
@@ -25,7 +25,7 @@ namespace Yoji.U3DAILinker.Tests
             Directory.CreateDirectory(Path.Combine(m_Target, "sub"));
             File.WriteAllText(Path.Combine(m_Target, "SKILL.md"), "skill");
             File.WriteAllText(Path.Combine(m_Target, "sub", "a.txt"), "a");
-            m_Links = new UnixSymlinkManager();
+            m_Links = JunctionManagerFactory.CreateDefault();
         }
 
         [TearDown] public void TearDown()
@@ -53,7 +53,7 @@ namespace Yoji.U3DAILinker.Tests
             Assert.IsNull(m_Links.GetTarget(Path.Combine(m_Root, "missing")));
         }
 
-        [Test] public void GetTarget_RoundTripsPathLongerThanInitialBuffer()
+        [Test] public void GetTarget_RoundTripsLongPath()
         {
             var longTarget = Path.Combine(m_Root, new string('a', 200), new string('b', 200));
             Directory.CreateDirectory(longTarget);
@@ -105,8 +105,7 @@ namespace Yoji.U3DAILinker.Tests
         {
             m_Links.Create(m_Link, m_Target);
 
-            var e = Assert.Throws<IOException>(() => m_Links.Create(m_Link, m_Target));
-            StringAssert.Contains("errno", e.Message);
+            Assert.Throws<IOException>(() => m_Links.Create(m_Link, m_Target));
         }
     }
 }

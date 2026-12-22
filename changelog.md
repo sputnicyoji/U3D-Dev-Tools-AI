@@ -6,41 +6,88 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 ## Unreleased
 
 ### Added
-- Tests: PlayMode `UiObserverHttpTests.HttpAct_ClicksOffCentreButtonInGameFrame` posts `/ui/act` over HTTP with a 1080x1920 Game view. It clicks an off-centre button by the id that `/ui/snapshot` reports and checks that `onClick` fires once at the snapshot rect's centre, and that a button past the right edge is refused as `offscreen`. The test also records the `Screen` size seen on the Editor update tick, which was 642x1156 in batch runs on 6000.3.13f1 and 2022.3.62f3c1.
-- U3D AI Linker: agent skill sync works on macOS (verified on 6000.3.13f1) and uses the same code on Linux (untested). `.claude/skills/<name>` and `.agents/skills/<name>` become absolute symlinks to `.u3d-ai-linker/skills/<tool>` (created with libc `symlink`), while Windows keeps directory junctions. Previously the linker always used the Windows junction manager (`kernel32.dll`), so sync could not create links off Windows.
-
-### Fixed
-- editor-debug: in Play Mode, `/ui/act` (canvas targets, and the planning step of a world gesture) runs in the player-loop game frame, as `/ui/snapshot` and `/ui/hit` already did. It used to run on the Editor update tick, where `Screen` reports an Editor window's size instead of the Game view's, so with a 1080x1920 Game view a click on a button near the top right was refused as `offscreen` (its reported `at.y` was -476). A paused Editor now fails `/ui/act` with `ok: false`, like snapshot and hit: a canvas act no longer runs on the stale size, and a world gesture started while paused fails at once instead of returning `timeout` after 20 s. The HTTP wait for that step is now the game-frame dispatcher's 10 s instead of the Editor tick's 100 s, so an act whose own handlers block the main thread for more than 10 s returns `ok: false` even though its events were delivered.
-- U3D AI Linker: `Sync Agent Skills` installs skills and their links before it writes the `CLAUDE.md`/`AGENTS.md` managed blocks and the `.gitignore` block, so a failed skill sync no longer leaves managed blocks that point at skills that were never installed. Fragment order and duplicate-skill checks still run before any file is touched.
-- Agent clients on macOS and Linux find the global port registry: `port_resolver.py` reads `instances.json` from `$XDG_DATA_HOME` (or `~/.local/share`), where the Editor's `LocalApplicationData` folder is under Mono, instead of `~/AppData/Local`. Windows still uses `LOCALAPPDATA`.
-- `tools/run-editmode.py` reports a missing result XML as a license failure (exit 5) only for exit code 199 or a licensing timeout/abort line. The old pattern also matched the normal `LicensingClient` handshake that every log contains, so compile failures were reported as license failures.
-- `tools/run-editmode.py` leaves `Temp/UnityLockfile` alone and stops (exit 3) when a running Unity holds it; on macOS and Linux the old script would have deleted a live Editor's lockfile.
-- Tests: `PackageShapeTests.ServerAssembly_IsMarkedAlwaysLinkAssembly` no longer looks for `LuaDeviceDebugPlayerBootstrap` in the Editor, where that type is never compiled (`DEVELOPMENT_BUILD && !UNITY_EDITOR`); it still asserts `[assembly: AlwaysLinkAssembly]`.
-- Tests: `UiObserverHttpTests` TearDown removes the Game view size it added by its total index, as `GameViewSizeGroup.RemoveCustomSize` expects. It used to fail with `Invalid index` and leave a "HTTP viewport test" size in the user-level Unity preferences.
-- editor-debug: `/ui/act` world targets resolved by `iid` go through the same version-branched object lookup as `/invoke`, removing the CS0618 `EditorUtility.InstanceIDToObject(int)` warning on Unity 6000.3.
-- test-runner: when the service starts after a domain reload, jobs that were still `running` are marked `error` ("orphaned: a domain reload dropped this run's tracking before it reported a result"). Before, `/test-status` reported such a job as `running` forever, because the reloaded service can never receive its result.
-- test-runner: a PlayMode run saves the Enter Play Mode settings it overrides (`DisableDomainReload`) to `Library/TestRunnerMCP/playmode-settings-backup.json`, and the service restores them and deletes the file on its next start, unless the live settings no longer match the override (then the file is stale and only deleted). A domain reload or Editor crash during the run no longer leaves `DisableDomainReload` in the project settings. The file is in `Library` because Unity empties `Temp` when it opens a project.
-- U3D AI Linker: rewriting an existing `CLAUDE.md`, `AGENTS.md` or `.gitignore` swaps in the new file with `File.Replace` instead of deleting the old one and moving the temp file in. A crash between those two steps could leave the file missing, with its content only in `<file>.u3dtmp`.
-- U3D AI Linker: the `git ls-remote` lookups behind Refresh, Install and channel switches (dev branch SHA, stable tag SHAs) read stdout and stderr at the same time, give up after 15 s with `git ls-remote timed out ...`, kill git, and run with `GIT_TERMINAL_PROMPT=0`. Before, a remote that never answered or a credential prompt could freeze the Editor, because the call runs on the main thread with no timeout.
+- `tools/run-editmode.py` runs PlayMode tests with `--mode PlayMode` (without `-nographics`) and filters tests in either mode with `--test-filter <regex>`.
+- CI: a GitHub Actions workflow (`.github/workflows/ci.yml`, on push and pull request) runs `python tools/verify-repo.py`. Unity tests still run locally.
+- Tests: PlayMode `UiObserverHttpTests.HttpAct_ClicksOffCentreButtonInGameFrame` posts `/ui/act` over HTTP with a 1080x1920 Game view and checks that an off-centre button is clicked once at its snapshot centre and that a button past the right edge is refused as `offscreen`.
 
 ### Changed
-- **Breaking:** the local HTTP services share one request guard (`Yoji.EditorCore.RequestGuard`; lua-device-debug has its own copy in the server assembly). State-changing routes accept POST only: test-runner `/recompile` and `/run-tests`, editor-debug `/invoke`, `/batch`, `/eval`, `/recompile` and `/ui/act`, lua-device-debug `/execute`. Before, a plain GET `/recompile` (for example from an `<img>` tag on a web page) recompiled scripts on both Editor services. Any request with an `Origin` header (including `Origin: null`) is now rejected by all three services; before, only editor-debug checked it. Responses keep each service's style: test-runner returns 403 for `Origin` and 400 for a non-POST method, editor-debug returns its `ok:false` envelope, lua-device-debug returns 403 `ORIGIN_REJECTED` and 400 `INVALID_REQUEST`. Read-only routes still accept GET, and Content-Type is still checked only on `/ui/act`.
-- **Breaking:** lua-device-debug rejects requests whose Host name is not `127.0.0.1`, `localhost` or `[::1]` (403 `HOST_REJECTED`; any port is accepted, so adb forwarding keeps working). This blocks DNS rebinding, which the Editor services already got from `HttpListener`.
-- The bundled test-runner client (`client.py recompile`) and `references/run-e2e.py` call `/recompile` with POST; older copies of the client that use GET get 400.
-- README: describe agent skill links as junctions on Windows and symlinks on macOS and Linux instead of listing Windows as a requirement.
-- The PowerShell scripts are replaced by Python 3.8+ scripts that run on Windows, macOS and Linux; Windows users now run them with `python` too:
-  - `tools/run-editmode.py` (was `run-editmode.ps1`) keeps the options (`--project`, `--unity`, `--editor-version`, `--timeout-sec`), the ProjectSettings restore, the result paths and the exit codes, and also finds Editors in the macOS Unity Hub folder (`/Applications/Unity/Hub/Editor/<version>/Unity.app`). `U3D_EDITOR_ROOTS` is split on the platform path separator (`;` on Windows, `:` elsewhere).
-  - `tools/check-u3d-linker-stable.py` (was `check-u3d-linker-stable.ps1`) runs the same stable registry and tag checks.
-  - `Agent~/install_skills.py [skill ...] [--dest <dir>]` replaces the four per-skill `install.ps1` scripts and copies the same files to `~/.claude/skills/<skill>`.
+- **Breaking:** test-runner `/recompile` and editor-debug `/recompile`, `/invoke`, `/batch` and `/eval` accept POST only. Before, a plain GET `/recompile` (for example from an `<img>` tag on a web page) recompiled scripts on both services. test-runner answers a GET with 400, editor-debug with its `ok: false` envelope. Read-only routes still accept GET, and these editor-debug routes still accept any Content-Type.
+- The bundled test-runner client (`client.py recompile`) and `references/run-e2e.py` call `/recompile` with POST. Copies from 0.2.28 and earlier use GET and now get 400, so sync or reinstall the skills with the package.
+- **Breaking:** lua-device-debug rejects requests whose Host name is not `127.0.0.1`, `localhost` or `[::1]` with 403 `HOST_REJECTED`. Any port is accepted, so adb forwarding keeps working. This blocks DNS rebinding, which the Editor services already got from `HttpListener`.
+- **Breaking:** the PowerShell and shell scripts are replaced by Python 3.8+ scripts that run on Windows, macOS and Linux:
+  - `tools/run-editmode.py` replaces `run-editmode.ps1` and `run-playmode.ps1`, and also finds Editors in the macOS Unity Hub folder.
+  - `tools/check-u3d-linker-stable.py` replaces `check-u3d-linker-stable.ps1` with the same checks.
+  - `Agent~/install_skills.py [skill ...]` replaces the per-skill `install.ps1` and `install.sh`. It installs into `~/.agents/skills` and `~/.claude/skills` as they did; `--home <dir>` picks another home folder and `--dest <dir>` a single skills folder.
   - `unity-ui-observe` evidence is saved with `python evidence.py act|shot` on every platform.
-- U3D AI Linker: the `Run Windows Junction Smoke` menu item uses the platform link manager, so off Windows it would exercise symlinks (not run there); on Windows it is unchanged.
-- README: list the validated Editors (2022.3.62f2c1, 6000.3.12f1, 2022.3.62f3c1, 6000.3.13f1) and state that 6000.4+ is unverified and 6000.5 is known incompatible until the `InstanceID` to `EntityId` migration.
-- Test projects: every `TestProjects/*/Packages/packages-lock.json` is ignored, and `TestProjects/editor-debug/Packages/packages-lock.json` is no longer tracked. This reverses the 0.2.19 change that committed it: only one fixture had a tracked lock, the test-runner one was neither tracked nor ignored, and Unity rewrites the lock for each Editor version.
-- CI: a GitHub Actions workflow (`.github/workflows/ci.yml`, ubuntu-latest, on push and pull request) runs `tools/test-*.py`, byte-compiles the Python under `tools/` and `Agent~`, and checks `Registry/*.json`, the package's `package.json` and its `Registry/*.json` with `python -m json.tool`. Unity tests still run locally.
-- Docs: removed local absolute repo paths, a downstream project name and its class names from `docs/`, the `unity-ui-observe` protocol reference and test comments. `docs/superpowers/` is no longer in `.gitignore`, since its files are tracked.
+- U3D AI Linker: the `Run Windows Junction Smoke` menu item uses the platform link manager instead of always using Windows junctions.
+- Test projects: every `TestProjects/*/Packages/packages-lock.json` is ignored, and the editor-debug one is no longer tracked (this reverses 0.2.19), because Unity rewrites the lock for each Editor version.
+- README: list the validated Editor versions, and state that 6000.4 and newer are unverified and 6000.5 is known incompatible until the `InstanceID` to `EntityId` migration.
+- Docs: removed local repo paths and downstream project names from `docs/`, the `unity-ui-observe` protocol reference and test comments. `docs/superpowers/` is no longer in `.gitignore`, since its files are tracked.
+
+### Fixed
+- editor-debug: the planning step of a world or cell `/ui/act` runs in the Play Mode game frame, as canvas acts have since 0.2.24, so its screen-bounds and UI-cover checks use the Game view's size. A world gesture started while the Editor is paused now fails at once instead of returning `timeout` after 20 s.
+- editor-debug: `/ui/act` world targets resolved by `iid` use the same version-branched object lookup as `/invoke`, removing a CS0618 warning on Unity 6000.3.
+- test-runner: jobs still `running` when the service starts after a domain reload are marked `error` ("orphaned: a domain reload dropped this run's tracking before it reported a result"). Before, `/test-status` reported them as `running` forever.
+- test-runner: a PlayMode run saves the Enter Play Mode settings it overrides to `Library/TestRunnerMCP/playmode-settings-backup.json`, and the next service start restores them if the override is still live. A domain reload or Editor crash during the run no longer leaves `DisableDomainReload` in the project settings.
+- U3D AI Linker: `Sync Agent Skills` installs skills and links before it writes the `CLAUDE.md`/`AGENTS.md` managed blocks, so a failed skill sync no longer leaves blocks that point at skills that were never installed. Fragment order and duplicate-skill checks still run before any file is touched.
+- U3D AI Linker: rewriting an existing `CLAUDE.md`, `AGENTS.md` or `.gitignore` uses `File.Replace` instead of delete and move, so a crash between the two steps can no longer leave the file missing.
+- U3D AI Linker: `git ls-remote` lookups (Refresh, Install, channel switches) give up after 15 s and run with `GIT_TERMINAL_PROMPT=0`. Before, a stalled remote or a credential prompt could freeze the Editor.
+- `tools/run-editmode.py` reports a missing result XML as a license failure (exit 5) only for exit code 199 or a licensing timeout/abort line. The PowerShell script also matched the `LicensingClient` handshake that every log contains, so compile failures were reported as license failures.
+- `tools/run-editmode.py` stops (exit 3) when a running Unity holds `Temp/UnityLockfile`. The PowerShell scripts always tried to delete the file.
+- `tools/run-editmode.py` exits 2 when no test ran, so a `--test-filter` that matches nothing no longer looks green.
+- U3D AI Linker: on macOS and Linux an `AgentRootRelativePath` that resolves to `/` is refused with "cannot resolve to filesystem root" instead of a bare `ArgumentException` from `Path.GetPathRoot`.
+- Tests: `UiObserverHttpTests` TearDown removes the Game view size it added by its total index, as `GameViewSizeGroup.RemoveCustomSize` expects, instead of failing with `Invalid index` and leaving the size in the user's Unity preferences.
+- Tests: `UiObserverHttpTests.HttpWait_EvaluatesDelayedCoroutinesAndBoundedTimeouts` flips its cover after real time instead of 4 frames; in batch mode the frames had passed before the HTTP request arrived.
 
 ### Removed
-- PowerShell scripts: the four `Agent~/skills/*/install.ps1`, `unity-ui-observe` `act.ps1` and `shot.ps1`, `tools/run-editmode.ps1` and `tools/check-u3d-linker-stable.ps1`. Use the Python scripts listed under Changed.
+- `tools/run-editmode.ps1`, `tools/run-playmode.ps1`, `tools/check-u3d-linker-stable.ps1`, the four `Agent~/skills/*/install.ps1` and `install.sh`, and `unity-ui-observe` `act.ps1` and `shot.ps1`. Use the Python scripts listed under Changed.
+
+## [0.2.28] - 2026-12-03
+
+### Added
+- `u3d-ai-linker`: add relative `AgentRootRelativePath` (for Unity projects nested under a repository subdirectory), automatic relative CLI/project path specialization in managed fragments, `@AGENTS.md` import-stub preservation for `CLAUDE.md`, and `DisabledSkillIds` per-skill toggles with safe managed link/cache cleanup.
+- `maintainer` & `tools`: add repo-tracked `u3d-dev-tools-maintainer` skill (`.agents/skills` and `.claude/skills`), add unified `tools/verify-repo.py` gate, and expand `tools/check-u3d-linker-stable.ps1` to validate `Registry/dev.json`, 40-hex commit existence, `README.md` tag references, and `changelog.md` headers.
+
+### Fixed
+- `u3d-ai-linker`: exclude `__pycache__/`, `*.pyc`, `*.pyo`, and `*.meta` in `ContentHash` and `AgentSyncService.CopyTreeRecursive` so running Python clients no longer triggers false `Stale` status, wire `PanelStateModel` `_agentStates`, show `Package Version`, and remove duplicated Settings UI action buttons.
+- `Agent~`: refresh all four `Agent~/fragments/*`, add bidirectional `unity-editor-debug-mcp` <-> `unity-ui-observe` and `/recompile` routing, add pure-C# fast-skip guidance in `unity-lua-device-debug`, and fix contradictions/omissions in `references/*.md`.
+
+## [0.2.27] - 2026-12-03
+
+### Fixed
+- `editor-debug`: call `AssetDatabase.Refresh()` before `CompilationPipeline.RequestScriptCompilation()` in `RecompileHandler.Run()` so `/recompile` imports external disk edits when the Editor window is unfocused, and document unfocused refresh workflows in `test-runner-mcp` and `unity-editor-debug-mcp` skills.
+- `test-runner`, `editor-debug`, and `lua-device-debug`: reject cross-origin requests carrying a non-empty `Origin` header (`403`), enforce `Content-Type: application/json` on `POST /run-tests` and `LuaDeviceDebugServer` `POST` endpoints (and reject `GET /commands` and `GET /execute`) while preserving `GET /ping` probe compatibility, and parse JSON payloads with `DateParseHandling.None` so ISO-8601 strings round-trip without `Date` token conversion.
+
+## [0.2.26] - 2026-12-02
+
+### Fixed
+- `unity-ui-observe`: add refcounted `UiBackgroundScope` in `UiFrameDispatcher`, `UiWaiter`, and `UiWorldActor` plus `background_play_scope` in `evidence.py` to temporarily enable runtime `Application.runInBackground` while the Editor is unfocused and `runInBackground` is `false`, restoring the original value when operations complete or PlayMode exits.
+
+## [0.2.25] - 2026-12-02
+
+### Fixed
+- `editor-debug`: enqueue `/invoke --defer` requests after the HTTP response stream closes and drain them on `EditorApplication.update` instead of `EditorApplication.delayCall`, so deferred calls such as `EnterPlaymode` and `ExitPlaymode` run reliably when the Editor window is unfocused.
+- `unity-ui-observe`: pump `EditorApplication.QueuePlayerLoopUpdate` and `InternalEditorUtility.RepaintAllViews` during `evidence.py` `CaptureScreenshot` polling and `UiWorldActor` live frame stepping so screenshots and multi-frame world gestures advance when the Editor is unfocused and `Application.runInBackground` is `false`.
+- `unity-ui-observe`: parse arguments explicitly in `act.ps1` so `-File` callers using `--` separators and negative coordinates (such as `--by -120 -40`) forward cleanly without PowerShell parameter-binding ambiguity.
+- `u3d-ai-linker`: lazy-load `_project` and `_user` settings across action handlers such as `RequestSyncAgents`, and seed `defaultEnabled` ready tools in memory when `ProjectSettings/U3DAILinkerSettings.asset` does not yet exist on disk.
+
+## [0.2.24] - 2026-12-02
+
+### Added
+- `unity-ui-observe`: Play-mode `POST /ui/wait` (`client.py wait`) for deterministic frame-settled predicates (`clickable`, `visible`, `gone`, `textContains`, `textEquals`, `guide`).
+- `unity-ui-observe`: `GET|POST /ui/viewport` (`client.py viewport --size W H` / `--reset`) to query, switch, and restore a single reusable `u3d-ai-viewport` `GameView` resolution preset with 2-frame Play-mode layout settle.
+- `unity-ui-observe`: `/ui/act` `--to-id` / `--to-iid` semantic destination drag with pre-press destination validation (`to_not_found`, `to_ambiguous`, `to_not_ui`, `to_offscreen`, `to_covered` with `toCoveredBy`) and `dropHandler` readback.
+- `unity-ui-observe`: sparse `/ui/snapshot` layout and state facts (`meta.safeArea`, per-layer `scaler`, masked `clipped` / `visibleRect`, `TMP_Text` and `UI.Text` `textOverflow`, control `value`, and opt-in `?detail=visual` / `--detail visual` for `sprite` and `fontSize`).
+- `unity-ui-observe`: `evidence.py act` uGUI `--id` / `--to-id` support (`--mode auto|ui|world`), `--snapshot` sidecar pairing (`.snapshot.json`), and optional `--project`.
+- `u3d-ai-linker` & skills: POSIX symlink support (`PosixSymlinkManager` via `JunctionManagerFactory`) on macOS/Linux, `install.sh` plus dual-root (`~/.agents/skills` and `~/.claude/skills`) `install.ps1` across all four skills, and `tools/run-playmode.ps1`.
+
+### Changed
+- agent `port_resolver.py`: cross-OS global registry discovery (`LOCALAPPDATA`, `XDG_DATA_HOME`, `~/.local/share`, `~/Library/Application Support`), unique direct-child Unity project inference (`AMBIGUOUS_PROJECT_ROOT` when multiple), and structured `AMBIGUOUS_ENDPOINT` errors when multiple live Editors match without scoping.
+- `Runtime/LuaDeviceDebugServer`: exclude `WebGL` from `Yoji.LuaDeviceDebug.Server.asmdef` while keeping `[AlwaysLinkAssembly]` discoverable in EditMode.
+
+### Fixed
+- `unity-ui-observe`: dispatch live uGUI `/ui/act` through the Play-mode `gameFrame` so raycast coordinates match `/ui/snapshot`, guard paused Play mode before mutating `GameView` viewport presets, and inspect all active `ICanvasRaycastFilter` components via `GetInterfaceMap` during guide-mask probing while ignoring un-overridden `Image` subclasses.
+- `u3d-ai-linker` & `lua-device-debug`: include `unity-ui-observe` in `AgentSkillStateModel.KnownSkills`, refresh `LuaDeviceDebugEditorBootstrap` port-registry heartbeats on `EditorApplication.update`, recognize POSIX `EADDRINUSE` (`48`, `98`) in `EditorServiceEndpoint`, and check `evidence.py` `invoke()` subprocess exit codes and `ok: false` payloads.
 
 ## [0.2.23] - 2026-11-27
 
@@ -220,6 +267,10 @@ Interactions require Play mode and an active EventSystem. Events are injected in
 - Preserve independent internal assemblies while bundling Python clients, skills, and managed agent rule fragments under `Agent~`.
 - Migrate stable/dev registries, test hosts, installation examples, and agent sync to the single package.
 
+[0.2.27]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.26...u3d-dev-tools-ai-v0.2.27
+[0.2.26]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.25...u3d-dev-tools-ai-v0.2.26
+[0.2.25]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.24...u3d-dev-tools-ai-v0.2.25
+[0.2.24]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.23...u3d-dev-tools-ai-v0.2.24
 [0.2.23]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.22...u3d-dev-tools-ai-v0.2.23
 [0.2.22]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.21...u3d-dev-tools-ai-v0.2.22
 [0.2.21]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.20...u3d-dev-tools-ai-v0.2.21
