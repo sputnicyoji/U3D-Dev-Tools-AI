@@ -3,6 +3,11 @@
 Notable changes to `com.sputnicyoji.u3d-dev-tools-ai`.
 This log starts with the single-package release, 0.2.0. Release dates follow Git tag timestamps (UTC+8).
 
+## Unreleased
+
+### Fixed
+- U3D AI Linker: `Sync Agent Skills` no longer writes the managed block into a `CLAUDE.md` that imports `@AGENTS.md` near its top, and removes a block an earlier sync put there. Only a file with nothing but `@AGENTS.md` was recognised, so one added note made Claude Code load the same rules twice. Only an import above the first code, HTML or comment counts: Claude Code does not import from those, and a file wrongly taken for an importing one would leave it without any rules.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
