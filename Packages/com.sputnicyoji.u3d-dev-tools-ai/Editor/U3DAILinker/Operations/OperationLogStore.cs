@@ -1,5 +1,6 @@
 using System.IO;
 using Newtonsoft.Json;
+using Yoji.U3DAILinker.Agents;
 
 namespace Yoji.U3DAILinker.Operations
 {
@@ -21,11 +22,15 @@ namespace Yoji.U3DAILinker.Operations
         {
             Directory.CreateDirectory(m_Dir);
             var tmp = LogPath + ".tmp";
-            File.WriteAllText(tmp, JsonConvert.SerializeObject(log, Formatting.Indented));
-            if (File.Exists(LogPath))
-                File.Replace(tmp, LogPath, null);
-            else
-                File.Move(tmp, LogPath);
+            try
+            {
+                File.WriteAllText(tmp, JsonConvert.SerializeObject(log, Formatting.Indented));
+                AtomicTextFile.ReplaceOrMove(tmp, LogPath);
+            }
+            finally
+            {
+                AtomicTextFile.SafeDelete(tmp);
+            }
         }
 
         /// 读取日志；无文件或损坏 JSON 返回 null（恢复逻辑据此判定"无进行中操作"）。
