@@ -8,6 +8,7 @@ TestProjects/*/obj/
 TestProjects/*/Assets/
 TestProjects/*/.vs/
 TestProjects/*/Packages/packages-lock.json
+TestProjects/*/ProjectSettings/SceneTemplateSettings.json
 
 # Generated per machine by the package when a test project opens
 .u3d-ai-linker/
