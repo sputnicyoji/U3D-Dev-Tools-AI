@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
 using Newtonsoft.Json.Linq;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -23,14 +24,44 @@ namespace Yoji.EditorDebug.Ui
         private static readonly List<int> s_ChainA = new List<int>();
         private static readonly List<int> s_ChainB = new List<int>();
 
-        public readonly int Width = Screen.width;
-        public readonly int Height = Screen.height;
+        /// Size the game is laid out for. Screen is that size only inside a player frame; on the Edit-mode tick it is
+        /// whichever Editor window is current.
+        public static Vector2 ScreenSize => EditorApplication.isPlaying
+            ? new Vector2(Screen.width, Screen.height)
+            : EditModeScreenSize();
+
+        // Ask an overlay canvas: Handles.GetMainGameViewSize returns 640x480 when no Game view is open, while canvases
+        // and cameras keep the last size.
+        private static Vector2 EditModeScreenSize()
+        {
+            var probe = new GameObject("UiScreenSizeProbe") { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                var canvas = probe.AddComponent<Canvas>();
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                return canvas.renderingDisplaySize;
+            }
+            finally { UnityEngine.Object.DestroyImmediate(probe); }
+        }
+
+        public readonly int Width;
+        public readonly int Height;
         public readonly UiRaycast Raycast = new UiRaycast();
 
         private readonly Dictionary<Transform, string> m_Ids = new Dictionary<Transform, string>();
         private readonly Vector3[] m_Corners = new Vector3[4];
         private readonly StringBuilder m_Builder = new StringBuilder();
         private readonly Dictionary<UnityEngine.SceneManagement.Scene, GameObject[]> m_SceneRoots = new Dictionary<UnityEngine.SceneManagement.Scene, GameObject[]>();
+
+        public UiContext()
+        {
+            var size = ScreenSize;
+            Width = (int)size.x;
+            Height = (int)size.y;
+        }
+
+        /// The Game view has no cutouts, so outside Play mode the safe area is the whole screen.
+        public Rect SafeArea => EditorApplication.isPlaying ? Screen.safeArea : new Rect(0f, 0f, Width, Height);
 
         /// 稳定语义 id：层级路径，同名兄弟（含同名场景根）才追加 [i]。
         /// 根 canvas 位于场景根时路径从它起（省掉无意义的前缀）；挂在别的节点下时（如世界空间点击区挂在各自的角色根下）

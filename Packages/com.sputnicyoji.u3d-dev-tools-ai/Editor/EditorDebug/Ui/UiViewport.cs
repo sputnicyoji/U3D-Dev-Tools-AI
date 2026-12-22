@@ -164,7 +164,7 @@ namespace Yoji.EditorDebug.Ui
             var state = new JObject
             {
                 ["screen"] = new JObject { ["w"] = ctx.Width, ["h"] = ctx.Height },
-                ["safeArea"] = ctx.RectJson(Screen.safeArea),
+                ["safeArea"] = ctx.RectJson(ctx.SafeArea),
                 ["selectedIndex"] = selected,
                 ["customSlotActive"] = slotIndex >= 0,
             };

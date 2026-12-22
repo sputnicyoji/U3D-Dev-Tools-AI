@@ -1,9 +1,11 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.TestTools;
 using UnityEngine.UI;
 using Yoji.EditorDebug.Ui;
 
@@ -83,6 +85,39 @@ namespace Yoji.EditorDebug.Tests
             var covered = Node(snapshot, "Base/BtnCovered");
             Assert.IsFalse((bool)covered["hitTop"]);
             Assert.AreEqual("Base/GuideLayer/GuideMask", (string)covered["coveredBy"]);
+        }
+
+        [UnityTest]
+        public IEnumerator Snapshot_InEditMode_UsesTheGameViewSizeNotAnEditorWindow()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                Assert.Ignore("a Game view cannot open under -nographics");
+            m_Mask.transform.parent.gameObject.SetActive(false);
+            var canvas = m_Created[0].GetComponent<Canvas>();
+            var gameViewType = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.GameView");
+            var opened = Resources.FindObjectsOfTypeAll(gameViewType).Length == 0;
+            UiViewport.ApplyResolution(1081, 1923);
+            try
+            {
+                for (int i = 0; i < 100 && canvas.pixelRect.size != new Vector2(1081, 1923); i++)
+                    yield return null;
+                Assert.AreEqual(new Vector2(1081, 1923), canvas.pixelRect.size, "the Game view never took the size");
+
+                var snapshot = UiObserver.Snapshot(new JObject());
+                Assert.AreEqual("1081x1923", snapshot["meta"]["screen"]["w"] + "x" + snapshot["meta"]["screen"]["h"]);
+                Assert.AreEqual("1081x1923", snapshot["meta"]["safeArea"]["w"] + "x" + snapshot["meta"]["safeArea"]["h"]);
+                // BtnCovered spans 0.6..0.8 of the height from the bottom, so its top edge is 20% below the top of the screen.
+                var button = Node(snapshot, "Base/BtnCovered");
+                Assert.AreEqual(1923 * 0.2f, (int)button["rect"]["y"], 1f, button.ToString());
+                Assert.IsTrue((bool)button["hitTop"], button.ToString());
+            }
+            finally
+            {
+                UiViewport.ApplyReset();
+                if (opened)
+                    foreach (var view in Resources.FindObjectsOfTypeAll(gameViewType))
+                        ((UnityEditor.EditorWindow)view).Close();
+            }
         }
 
         [Test]
@@ -400,7 +435,7 @@ namespace Yoji.EditorDebug.Tests
             Assert.AreEqual(4, receiver.Drags);
             Assert.AreEqual(1, receiver.End);
             Assert.AreEqual(0, receiver.Clicks, "a drag must not also click");
-            Assert.AreEqual(new Vector2(toX, Screen.height - toY), receiver.Last);
+            Assert.AreEqual(new Vector2(toX, UiContext.ScreenSize.y - toY), receiver.Last);
         }
 
         [Test]
@@ -490,7 +525,7 @@ namespace Yoji.EditorDebug.Tests
             var result = UiActor.Act(new JObject
             {
                 ["id"] = "Base/DynamicHandler", ["action"] = "drag",
-                ["to"] = new JObject { ["x"] = Screen.width * 0.8f, ["y"] = Screen.height * 0.2f },
+                ["to"] = new JObject { ["x"] = UiContext.ScreenSize.x * 0.8f, ["y"] = UiContext.ScreenSize.y * 0.2f },
             }, live: false);
 
             Assert.IsTrue((bool)result["acted"], result.ToString());
