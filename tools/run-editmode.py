@@ -24,6 +24,7 @@ licensing failure apart from a compile failure by scanning the log.
 Notes:
 - -runTests quits the Editor by itself; -quit is never passed with it.
 - A stale Temp/UnityLockfile is removed first, only when no Unity process holds it. Library is never touched.
+- Unity 2022.3 sometimes spins in shutdown after writing the results. It is then killed and the results count.
 - Results go to <project>/TestResults/<editmode|playmode>-<stamp>.xml and .log.
 
 Exit codes: 0 all green, 2 test failures or no test ran, 3 setup error or no result XML (likely compile
@@ -133,8 +134,8 @@ def read_log(log_file: Path) -> str:
         return ""
 
 
-def wait_for_unity(proc: subprocess.Popen, results_xml: Path, log_file: Path, timeout_sec: int, kill_hung_shutdown: bool) -> bool:
-    """Wait for Unity to exit. Returns False on timeout; a PlayMode run that hangs after writing its results is killed."""
+def wait_for_unity(proc: subprocess.Popen, results_xml: Path, log_file: Path, timeout_sec: int) -> bool:
+    """Wait for Unity to exit. Returns False on timeout; an Editor that hangs in shutdown after writing its results is killed."""
     deadline = time.monotonic() + timeout_sec
     shutdown_seen = None
     while proc.poll() is None:
@@ -144,7 +145,7 @@ def wait_for_unity(proc: subprocess.Popen, results_xml: Path, log_file: Path, ti
             proc.kill()
             proc.wait()
             return False
-        if kill_hung_shutdown and results_xml.exists():
+        if results_xml.exists():
             if shutdown_seen is None:
                 if LICENSE_DISCONNECTED.search(read_log(log_file)):
                     shutdown_seen = now
@@ -168,7 +169,7 @@ def run_unity(unity: Path, project: Path, results_xml: Path, log_file: Path, tim
     if test_filter:
         args += ["-testFilter", test_filter]
     proc = subprocess.Popen(args)
-    if not wait_for_unity(proc, results_xml, log_file, timeout_sec, mode == "PlayMode"):
+    if not wait_for_unity(proc, results_xml, log_file, timeout_sec):
         return 4
     exit_code = proc.returncode
     say(f"[run-editmode] Unity exited with code {exit_code}")

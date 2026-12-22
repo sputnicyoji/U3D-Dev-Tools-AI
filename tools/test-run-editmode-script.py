@@ -7,7 +7,7 @@
 - Temp/UnityLockfile is removed only when no Unity holds it.
 - --mode PlayMode runs without -nographics, --test-filter reaches Unity, and zero tests is not green.
 - Test output the console encoding cannot represent does not crash the runner.
-- A PlayMode Editor that hangs after writing its results is killed and its results still count.
+- An Editor that hangs in shutdown after writing its results is killed and its results still count.
 """
 from __future__ import annotations
 
@@ -58,6 +58,7 @@ pathlib.Path(arg("-testResults")).write_text(
     f'<?xml version="1.0"?><test-run total="{total}" passed="{total}" failed="0" skipped="0" result="Passed"></test-run>')
 if mode == "hang":
     log.write_text("[Licensing::IpcConnector] LicenseClient-user channel disconnected successfully.\n")
+if mode in ("hang", "busy"):
     time.sleep(60)
 sys.exit(0)
 '''
@@ -207,7 +208,7 @@ def test_failure_text_outside_the_console_encoding_does_not_crash() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def test_hung_playmode_shutdown_is_killed_and_results_still_count() -> None:
+def test_hung_shutdown_is_killed_and_results_still_count() -> None:
     if os.name == "nt":
         return  # Unity.cmd: killing cmd.exe would leave the fake Unity sleeping
     tmp, project = make_sandbox()
@@ -216,11 +217,12 @@ def test_hung_playmode_shutdown_is_killed_and_results_still_count() -> None:
         script = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(script)
         script.SHUTDOWN_GRACE_SEC = 0
-        (editor_dir(tmp) / "mode.txt").write_text("hang")
         unity = editor_dir(tmp) / "Unity"
-        assert script.run_unity(unity, project, tmp / "r.xml", tmp / "r.log", 30, "PlayMode", "") == 0
-        (tmp / "r.xml").unlink()
-        assert script.run_unity(unity, project, tmp / "r.xml", tmp / "r.log", 3, "EditMode", "") == 4, "EditMode only has the timeout"
+        for fake, mode, timeout, expected in (("hang", "PlayMode", 30, 0), ("hang", "EditMode", 30, 0), ("busy", "EditMode", 3, 4)):
+            (editor_dir(tmp) / "mode.txt").write_text(fake)
+            code = script.run_unity(unity, project, tmp / "r.xml", tmp / "r.log", timeout, mode, "")
+            assert code == expected, (fake, mode, code)
+            (tmp / "r.xml").unlink()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -234,7 +236,7 @@ if __name__ == "__main__":
         test_playmode_keeps_graphics_and_forwards_the_filter,
         test_a_run_without_tests_is_not_green,
         test_failure_text_outside_the_console_encoding_does_not_crash,
-        test_hung_playmode_shutdown_is_killed_and_results_still_count,
+        test_hung_shutdown_is_killed_and_results_still_count,
     ]:
         test()
         print("OK", test.__name__)
