@@ -9,6 +9,11 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 - U3D AI Linker: `Sync Agent Skills` no longer writes the managed block into a `CLAUDE.md` that imports `@AGENTS.md` near its top, and removes a block an earlier sync put there. Only a file with nothing but `@AGENTS.md` was recognised, so one added note made Claude Code load the same rules twice. Only an import above the first code, HTML or comment counts: Claude Code does not import from those, and a file wrongly taken for an importing one would leave it without any rules.
 - lua-device-debug: stopping the server, for example on a domain reload, no longer logs an occasional `NullReferenceException` from its accept thread.
 
+## [0.3.1] - 2026-12-22
+
+### Fixed
+- U3D AI Linker: `AtomicTextFile.ReplaceOrMove` retries transient Windows `File.Replace` errors (`ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`, `ERROR_ACCESS_DENIED`, `ERROR_UNABLE_TO_REMOVE_REPLACED`, `ERROR_UNABLE_TO_MOVE_REPLACEMENT`, and `UnauthorizedAccessException`) with backoff, falls back to an in-place truncated write when a reader holds `FileShare.ReadWrite` without `FileShare.Delete`, and always deletes leftover `.u3dtmp`/`.tmp` files in `finally` (preserving the target if both retry and fallback fail). Shared across `AtomicTextFile.Write`, `ManifestTransaction`, `ManifestRollback`, and `OperationLogStore`.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
@@ -279,6 +284,7 @@ Interactions require Play mode and an active EventSystem. Events are injected in
 - Preserve independent internal assemblies while bundling Python clients, skills, and managed agent rule fragments under `Agent~`.
 - Migrate stable/dev registries, test hosts, installation examples, and agent sync to the single package.
 
+[0.3.1]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.3.0...u3d-dev-tools-ai-v0.3.1
 [0.3.0]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.28...u3d-dev-tools-ai-v0.3.0
 [0.2.28]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.27...u3d-dev-tools-ai-v0.2.28
 [0.2.27]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.26...u3d-dev-tools-ai-v0.2.27

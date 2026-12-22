@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Yoji.U3DAILinker.Agents;
 
 namespace Yoji.U3DAILinker.Operations
 {
@@ -70,7 +71,7 @@ namespace Yoji.U3DAILinker.Operations
             {
                 File.WriteAllText(tmpPath, backupText);
                 JObject.Parse(File.ReadAllText(tmpPath));
-                File.Replace(tmpPath, manifestPath, null);
+                AtomicTextFile.ReplaceOrMove(tmpPath, manifestPath);
             }
             catch (Exception e)
             {

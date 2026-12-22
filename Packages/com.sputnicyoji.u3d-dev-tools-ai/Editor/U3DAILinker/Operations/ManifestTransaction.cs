@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Yoji.U3DAILinker.Agents;
 
 namespace Yoji.U3DAILinker.Operations
 {
@@ -155,7 +156,7 @@ namespace Yoji.U3DAILinker.Operations
             // 6) 原子替换。File.Replace 要求目标已存在；manifest 一定存在（前面已读过）。
             try
             {
-                File.Replace(tmpPath, m_ManifestPath, null);
+                AtomicTextFile.ReplaceOrMove(tmpPath, m_ManifestPath);
             }
             catch (Exception e)
             {
