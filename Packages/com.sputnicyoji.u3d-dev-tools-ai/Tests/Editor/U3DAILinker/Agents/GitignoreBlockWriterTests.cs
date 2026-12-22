@@ -70,6 +70,34 @@ namespace Yoji.U3DAILinker.Tests.Agents
         }
 
         [Test]
+        public void Sync_EndsBlockWithNewline_SoAppendedLinesStaySeparate()
+        {
+            GitignoreBlockWriter.Sync(m_File, Paths(".claude/skills/skill-a"));
+            StringAssert.EndsWith(GitignoreBlockWriter.EndMarker + "\n", File.ReadAllText(m_File));
+
+            File.AppendAllText(m_File, "secret.env\n"); // echo 'secret.env' >> .gitignore
+            var r = GitignoreBlockWriter.Sync(m_File, Paths(".claude/skills/skill-b"));
+
+            Assert.AreEqual(BlockWriteResult.Status.Written, r.Outcome);
+            StringAssert.EndsWith(GitignoreBlockWriter.EndMarker + "\nsecret.env\n", File.ReadAllText(m_File));
+        }
+
+        [Test]
+        public void Sync_BlockWithoutFinalNewline_GetsOneOnce()
+        {
+            GitignoreBlockWriter.Sync(m_File, Paths(".claude/skills/skill-a"));
+            var expected = File.ReadAllText(m_File);
+            File.WriteAllText(m_File, expected.TrimEnd('\n')); // as 0.2.28 and earlier wrote it
+
+            var first = GitignoreBlockWriter.Sync(m_File, Paths(".claude/skills/skill-a"));
+            var second = GitignoreBlockWriter.Sync(m_File, Paths(".claude/skills/skill-a"));
+
+            Assert.AreEqual(BlockWriteResult.Status.Written, first.Outcome);
+            Assert.AreEqual(BlockWriteResult.Status.Unchanged, second.Outcome);
+            Assert.AreEqual(expected, File.ReadAllText(m_File));
+        }
+
+        [Test]
         public void Sync_PathsChanged_UpdatesBlock()
         {
             GitignoreBlockWriter.Sync(m_File, Paths(".claude/skills/old"));
@@ -119,9 +147,7 @@ namespace Yoji.U3DAILinker.Tests.Agents
 
             Assert.AreEqual(BlockWriteResult.Status.Written, r.Outcome);
             var text = Norm(File.ReadAllText(m_File));
-            StringAssert.StartsWith("Library/\n", text);
-            StringAssert.DoesNotContain("# >>> u3d-ai-linker >>>", text);
-            StringAssert.DoesNotContain("/.u3d-ai-linker/", text);
+            Assert.AreEqual("Library/\n", text);
         }
 
         [Test]

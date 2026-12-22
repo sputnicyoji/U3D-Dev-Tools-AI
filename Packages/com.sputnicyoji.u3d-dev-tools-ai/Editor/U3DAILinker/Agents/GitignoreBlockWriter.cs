@@ -168,7 +168,11 @@ namespace Yoji.U3DAILinker.Agents
                 for (int i = 0; i < locate.StartLineIndex; i++)
                     outLines.Add(locate.Lines[i]);
                 AppendBlock(outLines, ignoreLines);
-                for (int i = locate.EndLineIndex + 1; i < locate.Lines.Count; i++)
+                int tail = locate.EndLineIndex + 1;
+                // Removing a block at the end of the file also drops the newline that closed it.
+                if (ignoreLines.Count == 0 && tail == locate.Lines.Count - 1 && locate.Lines[tail].Length == 0)
+                    tail++;
+                for (int i = tail; i < locate.Lines.Count; i++)
                     outLines.Add(locate.Lines[i]);
             }
             else
@@ -180,6 +184,10 @@ namespace Yoji.U3DAILinker.Agents
                     AppendBlock(outLines, ignoreLines);
                 }
             }
+
+            // A line appended to the file later must not join the end marker.
+            if (outLines.Count > 0 && outLines[outLines.Count - 1] == EndMarker)
+                outLines.Add(string.Empty);
 
             string newText = JoinLines(outLines);
             if (newText == existing)
