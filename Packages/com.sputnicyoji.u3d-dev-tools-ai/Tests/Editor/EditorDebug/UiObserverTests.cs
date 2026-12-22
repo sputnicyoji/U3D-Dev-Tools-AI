@@ -92,32 +92,36 @@ namespace Yoji.EditorDebug.Tests
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 Assert.Ignore("a Game view cannot open under -nographics");
-            m_Mask.transform.parent.gameObject.SetActive(false);
-            var canvas = m_Created[0].GetComponent<Canvas>();
             var gameViewType = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.GameView");
             var opened = Resources.FindObjectsOfTypeAll(gameViewType).Length == 0;
-            UiViewport.ApplyResolution(1081, 1923);
-            try
-            {
-                for (int i = 0; i < 100 && canvas.pixelRect.size != new Vector2(1081, 1923); i++)
-                    yield return null;
-                Assert.AreEqual(new Vector2(1081, 1923), canvas.pixelRect.size, "the Game view never took the size");
+            if (!opened && (bool)UiViewport.QueryForTests()["customSlotActive"])
+                Assert.Ignore("a /ui/viewport override is active and this test would drop it");
+            m_Mask.transform.parent.gameObject.SetActive(false);
+            var canvas = m_Created[0].GetComponent<Canvas>();
+            var before = canvas.pixelRect.size;
+            var size = new Vector2(1081, 1923);
 
-                var snapshot = UiObserver.Snapshot(new JObject());
-                Assert.AreEqual("1081x1923", snapshot["meta"]["screen"]["w"] + "x" + snapshot["meta"]["screen"]["h"]);
-                Assert.AreEqual("1081x1923", snapshot["meta"]["safeArea"]["w"] + "x" + snapshot["meta"]["safeArea"]["h"]);
-                // BtnCovered spans 0.6..0.8 of the height from the bottom, so its top edge is 20% below the top of the screen.
-                var button = Node(snapshot, "Base/BtnCovered");
-                Assert.AreEqual(1923 * 0.2f, (int)button["rect"]["y"], 1f, button.ToString());
-                Assert.IsTrue((bool)button["hitTop"], button.ToString());
-            }
-            finally
-            {
-                UiViewport.ApplyReset();
-                if (opened)
-                    foreach (var view in Resources.FindObjectsOfTypeAll(gameViewType))
-                        ((UnityEditor.EditorWindow)view).Close();
-            }
+            UiViewport.ApplyResolution(1081, 1923);
+            for (int i = 0; i < 100 && canvas.pixelRect.size != size; i++)
+                yield return null;
+            var applied = canvas.pixelRect.size;
+            var snapshot = UiObserver.Snapshot(new JObject());
+
+            // Reset before asserting, and let the Game view apply it: canvases keep the last size once it is closed.
+            UiViewport.ApplyReset();
+            for (int i = 0; i < 100 && canvas.pixelRect.size == size && before != size; i++)
+                yield return null;
+            if (opened)
+                foreach (var view in Resources.FindObjectsOfTypeAll(gameViewType))
+                    ((UnityEditor.EditorWindow)view).Close();
+
+            Assert.AreEqual(size, applied, "the Game view never took the size");
+            Assert.AreEqual("1081x1923", snapshot["meta"]["screen"]["w"] + "x" + snapshot["meta"]["screen"]["h"]);
+            Assert.AreEqual("1081x1923", snapshot["meta"]["safeArea"]["w"] + "x" + snapshot["meta"]["safeArea"]["h"]);
+            // BtnCovered spans 0.6..0.8 of the height from the bottom, so its top edge is 20% below the top of the screen.
+            var button = Node(snapshot, "Base/BtnCovered");
+            Assert.AreEqual(1923 * 0.2f, (int)button["rect"]["y"], 1f, button.ToString());
+            Assert.IsTrue((bool)button["hitTop"], button.ToString());
         }
 
         [Test]

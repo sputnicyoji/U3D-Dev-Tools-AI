@@ -205,6 +205,7 @@ namespace Yoji.EditorDebug.Ui
 
         private static void RepaintGameView(EditorWindow view)
         {
+            view.ShowTab(); // a Game view behind another tab never applies a new size
             view.Repaint();
             InternalEditorUtility.RepaintAllViews();
             if (EditorApplication.isPlaying)

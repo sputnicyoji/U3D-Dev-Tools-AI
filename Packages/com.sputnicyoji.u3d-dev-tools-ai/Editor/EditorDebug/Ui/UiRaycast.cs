@@ -13,7 +13,7 @@ namespace Yoji.EditorDebug.Ui
     /// PhysicsRaycaster 的世界命中与 blockingObjects 物理遮挡不在观测范围。
     internal sealed class UiRaycast
     {
-        private readonly Vector2 m_ScreenSize = UiContext.ScreenSize;
+        public readonly Vector2 ScreenSize = UiContext.ScreenSize;
         private readonly List<GraphicRaycaster> m_Raycasters = new List<GraphicRaycaster>();
         private readonly List<RaycastResult> m_Results = new List<RaycastResult>();
         private readonly Dictionary<Graphic, int> m_Order = new Dictionary<Graphic, int>();
@@ -63,7 +63,7 @@ namespace Yoji.EditorDebug.Ui
             var camera = raycaster.eventCamera;
             var viewport = camera != null
                 ? (Vector2)camera.ScreenToViewportPoint(position)
-                : new Vector2(position.x / m_ScreenSize.x, position.y / m_ScreenSize.y);
+                : new Vector2(position.x / ScreenSize.x, position.y / ScreenSize.y);
             if (viewport.x < 0f || viewport.x > 1f || viewport.y < 0f || viewport.y > 1f)
                 return;
             var ray = camera != null ? camera.ScreenPointToRay(position) : new Ray();

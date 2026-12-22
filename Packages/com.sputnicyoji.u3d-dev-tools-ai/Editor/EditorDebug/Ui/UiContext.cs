@@ -34,10 +34,10 @@ namespace Yoji.EditorDebug.Ui
         // and cameras keep the last size.
         private static Vector2 EditModeScreenSize()
         {
-            var probe = new GameObject("UiScreenSizeProbe") { hideFlags = HideFlags.HideAndDontSave };
+            var probe = EditorUtility.CreateGameObjectWithHideFlags("UiScreenSizeProbe", HideFlags.HideAndDontSave, typeof(Canvas));
             try
             {
-                var canvas = probe.AddComponent<Canvas>();
+                var canvas = probe.GetComponent<Canvas>();
                 canvas.renderMode = RenderMode.ScreenSpaceOverlay;
                 return canvas.renderingDisplaySize;
             }
@@ -55,13 +55,20 @@ namespace Yoji.EditorDebug.Ui
 
         public UiContext()
         {
-            var size = ScreenSize;
-            Width = (int)size.x;
-            Height = (int)size.y;
+            Width = (int)Raycast.ScreenSize.x;
+            Height = (int)Raycast.ScreenSize.y;
         }
 
-        /// The Game view has no cutouts, so outside Play mode the safe area is the whole screen.
-        public Rect SafeArea => EditorApplication.isPlaying ? Screen.safeArea : new Rect(0f, 0f, Width, Height);
+        /// Screen.safeArea is the simulated device's when a Device Simulator is open, also in Edit mode. Without one it
+        /// covers exactly the window Screen describes, so it stands for "no cutouts".
+        public Rect SafeArea
+        {
+            get
+            {
+                var safe = Screen.safeArea;
+                return safe == new Rect(0f, 0f, Screen.width, Screen.height) ? new Rect(0f, 0f, Width, Height) : safe;
+            }
+        }
 
         /// 稳定语义 id：层级路径，同名兄弟（含同名场景根）才追加 [i]。
         /// 根 canvas 位于场景根时路径从它起（省掉无意义的前缀）；挂在别的节点下时（如世界空间点击区挂在各自的角色根下）
