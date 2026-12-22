@@ -1,8 +1,10 @@
 """Agent~/install_skills.py installs the expected files into both agent homes, or into one --dest folder."""
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -100,11 +102,39 @@ def test_reinstall_replaces_the_folder_and_only_unlinks_a_symlinked_destination(
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_reinstall_replaces_read_only_files() -> None:
+    dest = Path(tempfile.mkdtemp(prefix="install-skills-test-"))
+    real_unlink = os.unlink
+
+    def windows_unlink(path, *, dir_fd=None):  # Windows refuses to delete a read-only file, POSIX does not
+        if not os.stat(path, dir_fd=dir_fd).st_mode & stat.S_IWRITE:
+            raise PermissionError(13, "read-only", str(path))
+        real_unlink(path, dir_fd=dir_fd)
+
+    try:
+        old = dest / "test-runner-mcp" / "references" / "old.md"  # as copied from a read-only (Perforce) package
+        old.parent.mkdir(parents=True)
+        old.write_text("old")
+        old.chmod(stat.S_IREAD)
+        spec = importlib.util.spec_from_file_location("install_skills", SCRIPT)
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        os.unlink = windows_unlink
+        try:
+            assert script.main(["--dest", str(dest), "test-runner-mcp"]) == 0
+        finally:
+            os.unlink = real_unlink
+        assert installed(dest / "test-runner-mcp") == EXPECTED["test-runner-mcp"]
+    finally:
+        shutil.rmtree(dest, ignore_errors=True)
+
+
 if __name__ == "__main__":
     for test in [
         test_installs_into_both_agent_homes_by_default,
         test_installs_every_skill_into_one_dest,
         test_reinstall_replaces_the_folder_and_only_unlinks_a_symlinked_destination,
+        test_reinstall_replaces_read_only_files,
     ]:
         test()
         print("OK", test.__name__)

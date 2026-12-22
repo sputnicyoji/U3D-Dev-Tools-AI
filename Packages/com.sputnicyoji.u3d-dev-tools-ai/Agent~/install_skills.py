@@ -14,7 +14,9 @@ Run it again after editing a skill. The U3D AI Linker settings page installs ski
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
+import stat
 import sys
 from pathlib import Path
 
@@ -24,6 +26,14 @@ HOME_ROOTS = (".agents/skills", ".claude/skills")
 
 def available_skills() -> list[str]:
     return sorted(p.name for p in SKILLS_ROOT.iterdir() if (p / "SKILL.md").is_file())
+
+
+def delete_read_only(func, path, _exc_info) -> None:
+    """rmtree onerror: Windows refuses to delete read-only files, which installs from a Perforce workspace leave behind."""
+    if func not in (os.unlink, os.rmdir):
+        raise  # not a failed delete: keep the original error
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
 
 
 def install(skill: str, dest_root: Path) -> None:
@@ -36,7 +46,7 @@ def install(skill: str, dest_root: Path) -> None:
     if dst.is_symlink() or dst.is_file():
         dst.unlink()  # a link: remove the link only, never what it points to
     elif dst.exists():
-        shutil.rmtree(dst)  # Python 3.8+ refuses a Windows junction instead of emptying its target
+        shutil.rmtree(dst, onerror=delete_read_only)  # Python 3.8+ refuses a Windows junction instead of emptying its target
 
     (dst / "references").mkdir(parents=True)
     for path in sorted(src.iterdir()):
