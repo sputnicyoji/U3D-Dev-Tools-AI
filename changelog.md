@@ -3,7 +3,7 @@
 Notable changes to `com.sputnicyoji.u3d-dev-tools-ai`.
 This log starts with the single-package release, 0.2.0. Release dates follow Git tag timestamps (UTC+8).
 
-## Unreleased
+## [0.3.2] - 2026-12-22
 
 ### Fixed
 - U3D AI Linker: `Sync Agent Skills` no longer writes the managed block into a `CLAUDE.md` that imports `@AGENTS.md` near its top, and removes a block an earlier sync put there. Only a file with nothing but `@AGENTS.md` was recognised, so one added note made Claude Code load the same rules twice. Only an import above the first code, HTML or comment counts: Claude Code does not import from those, and a file wrongly taken for an importing one would leave it without any rules.
@@ -284,6 +284,7 @@ Interactions require Play mode and an active EventSystem. Events are injected in
 - Preserve independent internal assemblies while bundling Python clients, skills, and managed agent rule fragments under `Agent~`.
 - Migrate stable/dev registries, test hosts, installation examples, and agent sync to the single package.
 
+[0.3.2]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.3.1...u3d-dev-tools-ai-v0.3.2
 [0.3.1]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.3.0...u3d-dev-tools-ai-v0.3.1
 [0.3.0]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.28...u3d-dev-tools-ai-v0.3.0
 [0.2.28]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.27...u3d-dev-tools-ai-v0.2.28
