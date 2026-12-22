@@ -35,6 +35,7 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 - U3D AI Linker: the managed `.gitignore` block ends with a newline. Before, a line appended to the file joined the end marker, was not ignored, and made every later sync fail with "Unbalanced u3d-ai-linker gitignore markers". The next sync adds the newline to existing files.
 - U3D AI Linker: `git ls-remote` lookups (Refresh, Install, channel switches) give up after 15 s and run with `GIT_TERMINAL_PROMPT=0`. Before, a stalled remote or a credential prompt could freeze the Editor.
 - `tools/run-editmode.py` reports a missing result XML as a license failure (exit 5) only for exit code 199 or a licensing timeout/abort line. The PowerShell script also matched the `LicensingClient` handshake that every log contains, so compile failures were reported as license failures.
+- `tools/run-editmode.py` kills an Editor that hangs in shutdown after writing its results, in EditMode as well as PlayMode, and reports the results. `run-editmode.ps1` waited for the timeout and discarded them (seen with Unity 2022.3).
 - `tools/run-editmode.py` stops (exit 3) when a running Unity holds `Temp/UnityLockfile`. The PowerShell scripts always tried to delete the file.
 - `tools/run-editmode.py` exits 2 when no test ran, so a `--test-filter` that matches nothing no longer looks green.
 - U3D AI Linker: on macOS and Linux an `AgentRootRelativePath` that resolves to `/` is refused with "cannot resolve to filesystem root" instead of a bare `ArgumentException` from `Path.GetPathRoot`.
