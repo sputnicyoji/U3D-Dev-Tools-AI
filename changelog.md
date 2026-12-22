@@ -3,6 +3,11 @@
 Notable changes to `com.sputnicyoji.u3d-dev-tools-ai`.
 This log starts with the single-package release, 0.2.0. Release dates follow Git tag timestamps (UTC+8).
 
+## [0.3.1] - 2026-12-22
+
+### Fixed
+- U3D AI Linker: `AtomicTextFile.ReplaceOrMove` retries transient Windows `File.Replace` errors (`ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`, `ERROR_ACCESS_DENIED`, `ERROR_UNABLE_TO_REMOVE_REPLACED`, `ERROR_UNABLE_TO_MOVE_REPLACEMENT`, and `UnauthorizedAccessException`) with backoff, falls back to an in-place truncated write when a reader holds `FileShare.ReadWrite` without `FileShare.Delete`, and always deletes leftover `.u3dtmp`/`.tmp` files in `finally` (preserving the target if both retry and fallback fail). Shared across `AtomicTextFile.Write`, `ManifestTransaction`, `ManifestRollback`, and `OperationLogStore`.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
@@ -273,6 +278,7 @@ Interactions require Play mode and an active EventSystem. Events are injected in
 - Preserve independent internal assemblies while bundling Python clients, skills, and managed agent rule fragments under `Agent~`.
 - Migrate stable/dev registries, test hosts, installation examples, and agent sync to the single package.
 
+[0.3.1]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.3.0...u3d-dev-tools-ai-v0.3.1
 [0.3.0]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.28...u3d-dev-tools-ai-v0.3.0
 [0.2.28]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.27...u3d-dev-tools-ai-v0.2.28
 [0.2.27]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.26...u3d-dev-tools-ai-v0.2.27
