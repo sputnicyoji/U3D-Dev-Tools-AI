@@ -38,6 +38,7 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 - `tools/run-editmode.py` reports a missing result XML as a license failure (exit 5) only for exit code 199 or a licensing timeout/abort line. The PowerShell script also matched the `LicensingClient` handshake that every log contains, so compile failures were reported as license failures.
 - `tools/run-editmode.py` kills an Editor that hangs in shutdown after writing its results, in EditMode as well as PlayMode, and reports the results. `run-editmode.ps1` waited for the timeout and discarded them (seen with Unity 2022.3).
 - `tools/run-editmode.py` stops (exit 3) when a running Unity holds `Temp/UnityLockfile`. The PowerShell scripts always tried to delete the file.
+- `tools/run-editmode.py` no longer reports a green run as failed because a test was ignored (Unity's overall result is then `Skipped:Ignored`).
 - `tools/run-editmode.py` exits 2 when no test ran, so a `--test-filter` that matches nothing no longer looks green.
 - U3D AI Linker: on macOS and Linux an `AgentRootRelativePath` that resolves to `/` is refused with "cannot resolve to filesystem root" instead of a bare `ArgumentException` from `Path.GetPathRoot`.
 - Tests: `UiObserverHttpTests` TearDown removes the Game view size it added by its total index, as `GameViewSizeGroup.RemoveCustomSize` expects, instead of failing with `Invalid index` and leaving the size in the user's Unity preferences.

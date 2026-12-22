@@ -49,6 +49,11 @@ if mode == "fail":
         '<test-case fullname="My.Test" result="Failed"><failure><message>\u5931\u8d25</message></failure></test-case></test-run>',
         encoding="utf-8")
     sys.exit(2)
+if mode in ("ignored", "only-ignored"):
+    passed = 1 if mode == "ignored" else 0
+    pathlib.Path(arg("-testResults")).write_text(
+        f'<?xml version="1.0"?><test-run total="{passed + 1}" passed="{passed}" failed="0" skipped="1" result="Skipped:Ignored"></test-run>')
+    sys.exit(0)
 # simulate an Editor upgrade rewriting ProjectSettings, then a passing run
 (project / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 9999.0.0f1\n")
 (project / "ProjectSettings" / "ProjectSettings.asset").write_text("upgraded\n")
@@ -116,6 +121,18 @@ def test_editor_version_is_used_and_project_settings_are_restored() -> None:
         assert (project / "Assets").is_dir()
         assert (project / "ProjectSettings" / "ProjectVersion.txt").read_text() == "m_EditorVersion: 2022.3.62f2c1\n"
         assert (project / "ProjectSettings" / "ProjectSettings.asset").read_text() == "original\n"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_an_ignored_test_does_not_fail_a_green_run() -> None:
+    tmp, project = make_sandbox()
+    try:
+        result = run(tmp, project, "ignored")
+        out = result.stdout + result.stderr
+        assert result.returncode == 0 and "all green" in out, out
+        result = run(tmp, project, "only-ignored")
+        assert result.returncode == 2 and "no test ran" in result.stdout, result.stdout + result.stderr
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -235,6 +252,7 @@ if __name__ == "__main__":
         test_stale_lockfile_is_removed_but_a_held_one_stops_the_run,
         test_playmode_keeps_graphics_and_forwards_the_filter,
         test_a_run_without_tests_is_not_green,
+        test_an_ignored_test_does_not_fail_a_green_run,
         test_failure_text_outside_the_console_encoding_does_not_crash,
         test_hung_shutdown_is_killed_and_results_still_count,
     ]:
