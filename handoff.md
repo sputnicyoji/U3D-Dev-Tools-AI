@@ -24,12 +24,12 @@ git pull --ff-only
 
 | # | 做什么 | 预期 | 结果 |
 |---|---|---|---|
-| 1 | `python tools/verify-repo.py` | 退出码 0 | 待测 |
-| 2 | `python tools/run-editmode.py --project editor-debug --editor-version 2022.3.62f3c1 --unity <Unity>` | 退出码 0，`total=704 failed=0`，`all green` | 待测 |
-| 3 | 同上，加 `--mode PlayMode` | 退出码 0，5/5 | 待测 |
-| 4 | `python "Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/install_skills.py" --home skills-test`，连跑两次 | 两次都成功；`skills-test` 下 `.agents/skills` 和 `.claude/skills` 各 4 个 skill。测完删掉 `skills-test` | 待测 |
-| 5 | Linker 同步，见下 | junction 正确，`CLAUDE.md` 不变 | 待测 |
-| 6 | 服务和请求守卫，见下 | 全部符合 | 待测 |
+| 1 | `python tools/verify-repo.py` | 退出码 0 | 通过（exit 0：28 个 `.py`、10 个 `.json`、12 个 `test-*.py` 全过） |
+| 2 | `python tools/run-editmode.py --project editor-debug --editor-version 2022.3.62f3c1 --unity <Unity>` | 退出码 0，`total=704 failed=0`，`all green` | 通过（2022.3.62f3c1：exit 0，`total=704 passed=693 failed=0 skipped=11`；6000.3.13f1：exit 0，`total=704 passed=693 failed=0 skipped=11`） |
+| 3 | 同上，加 `--mode PlayMode` | 退出码 0，5/5 | 通过（2022.3.62f3c1：exit 0，5/5；6000.3.13f1：exit 0，5/5） |
+| 4 | `python "Packages/com.sputnicyoji.u3d-dev-tools-ai/Agent~/install_skills.py" --home skills-test`，连跑两次 | 两次都成功；`skills-test` 下 `.agents/skills` 和 `.claude/skills` 各 4 个 skill。测完删掉 `skills-test` | 通过（两次均 exit 0，双目录各 4 个 skill 齐全，`skills-test` 已删） |
+| 5 | Linker 同步，见下 | junction 正确，`CLAUDE.md` 不变 | 通过（2022.3.62f3c1 隔离 worktree：`e82f61f` 解析与 Sync 成功，`.claude/skills` 与 `.agents/skills` 下 3 个启用项均为指向 `<project-root>\.u3d-ai-linker\skills\<name>` 的 `<JUNCTION>`，禁用项未出现；二次同步 `status`/`diff` 幂等；单行 `@AGENTS.md` `CLAUDE.md` SHA-256 零字节变化，`AGENTS.md` 手写段保留；另原 3 行 `CLAUDE.md` 保留手写行并追加托管块） |
+| 6 | 服务和请求守卫，见下 | 全部符合 | 通过（同步客户端 `ping`/`recompile`/`list-tests`/`eval`/`snapshot` 全通，重载后换新 `instanceId` 无 traceback；`Origin` 头 `ping` 返回 `403`，`GET /recompile` 返回 `400` 且未重编译；Scene 聚焦态 `viewport --size 1080 2400` 返回 `1080x2400` 并 `reset` 恢复 `886x1920`，注：`ShowTab()` 未改 `focusedWindow` 的 `SceneView`，tab 视觉前置待人工顺手一眼确认） |
 
 第 2 步显示 `RESULT: Skipped:Ignored`、跳过约 11 个是正常的：2 个 `[Explicit]`，8 个 POSIX symlink 测试，1 个需要 Game 视图的测试。
 
@@ -76,7 +76,10 @@ python .agents/skills/unity-ui-observe/client.py --project <project> snapshot
 
 步骤以 `.agents/skills/u3d-dev-tools-maintainer/SKILL.md` 的 Release checklist 为准。这次另外注意：
 
-1. 用 Claude Code 和 Codex 各确认一次，同步出来的 skill 能被加载。官方文档说支持链接目录，没有实际验证过。
+1. 用 Claude Code 和 Codex 各确认一次，同步出来的 skill 能被加载。**Windows 已验证（2026-12-22，隔离探针仓库，NTFS `<JUNCTION>` 指向 `client\.u3d-ai-linker\skills\<name>`）：**
+   - Claude Code `2.1.355`：启动 `system.init` 发现并可用 `Skill` 工具加载 `.claude/skills` 下的 `<JUNCTION>` skill（`junc-claude-only` 与改名加 canary 的 `unity-ui-observe` 副本），禁用全部文件/Shell 工具后仍准确返回正文 token；未发现 `.agents/skills` 专属项。
+   - Codex `0.179.0`：零工具调用时目录已列出 `.agents/skills` 下的 `<JUNCTION>` skill（`junc-agents-only` 与 `unity-ui-observe` 副本，未列出 `.claude/skills` 专属项），随后可按 `.agents/skills/<name>/SKILL.md` 读取并准确返回描述与正文 token。
+   - 另注：本次探针用 `mklink /J`（同 `IO_REPARSE_TAG_MOUNT_POINT`）；macOS 侧仍可按需复核一次符号链接加载。
 2. 删掉本文件。
 3. 版本号是 `0.3.0`，因为有不兼容改动。`changelog.md` 的 Unreleased 改成 `## [0.3.0] - <日期>`。
 4. 提交用 GitHub noreply 身份。
