@@ -26,7 +26,7 @@ When automatic discovery has a project/PID scope (explicit or inferred from cwd)
    Run `python client.py --project <unity-project-root> recompile`.
    An unfocused Editor does not auto-import external disk edits (git pull, branch switches, file writes); always run recompile before list-tests or run-tests when files changed outside Unity.
    Stop when `hasErrors=true`.
-   Otherwise the reply arrives just before the domain reload, and requests can fail until it is done: poll ping until it returns `Idle` with a new `instanceId`.
+   Otherwise the reply arrives just before the domain reload, and requests can fail until it is done: poll ping until it returns `Idle` with a new `instanceId`. If it is still `Idle` with the old one after 30 s, no reload was needed; go on.
    Completion: compile response has `hasErrors=false`, or compile errors are reported.
 
 4. Verify test filters.
