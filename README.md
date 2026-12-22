@@ -214,7 +214,7 @@ Without either, the script looks for the project's Editor version in the default
 - Python 3.8 or newer for agent clients. Commands are written with `python`; use `python3` where only that name exists, as is usual on macOS.
 - Git on the machine that installs Git URL UPM packages.
 - Android SDK platform tools for Android `lua-device-debug` forwarding.
-- Agent skill sync links skills with directory junctions on Windows and symlinks on macOS and Linux. The symlink path is not yet verified in a macOS or Linux Editor.
+- Agent skill sync links skills with directory junctions on Windows and symlinks on macOS and Linux. The symlink path is verified on macOS (Unity 2022.3.62f3c1, 2026-12-22); Linux is untested.
 
 ## Security model
 
