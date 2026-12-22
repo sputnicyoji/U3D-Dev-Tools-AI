@@ -18,7 +18,12 @@ namespace Yoji.U3DAILinker.Agents
         /// Inserts or updates the managed block. <paramref name="body"/> is the merged
         /// fragment text (without markers); pass an empty string to write an empty block.
         /// </summary>
-        public static BlockWriteResult Write(string filePath, string body)
+        public static BlockWriteResult Write(string filePath, string body) => Apply(filePath, BuildBlock(body));
+
+        /// <summary>Removes the managed block and the newline that closed it; no block means no write.</summary>
+        public static BlockWriteResult Remove(string filePath) => Apply(filePath, null);
+
+        private static BlockWriteResult Apply(string filePath, string block)
         {
             string existing = File.Exists(filePath)
                 ? File.ReadAllText(filePath).Replace("\r\n", "\n")
@@ -32,10 +37,10 @@ namespace Yoji.U3DAILinker.Agents
             if (startCount != endCount)
                 return BlockWriteResult.Conflict("Unbalanced u3d-ai-linker markers found.");
 
-            string block = BuildBlock(body);
-
             if (startCount == 0)
             {
+                if (block == null)
+                    return BlockWriteResult.Unchanged();
                 // No managed block yet: create file or append to user content.
                 string head = existing ?? string.Empty;
                 string newText = head.Length == 0
@@ -55,6 +60,14 @@ namespace Yoji.U3DAILinker.Agents
             int endLineEnd = endIdx + EndMarker.Length;
             string before = existing.Substring(0, startIdx);
             string after = existing.Substring(endLineEnd);
+            if (block == null)
+            {
+                // Drop the block's own line, but never join the user's text on either side of it.
+                if (before.Length == 0 || before.EndsWith("\n"))
+                    after = after.StartsWith("\n") ? after.Substring(1) : after;
+                else if (after.Length > 0 && !after.StartsWith("\n"))
+                    before += "\n";
+            }
             string replaced = before + block + after;
 
             if (replaced == existing)

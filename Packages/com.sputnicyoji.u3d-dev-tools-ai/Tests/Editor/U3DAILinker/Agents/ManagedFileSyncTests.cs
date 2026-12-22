@@ -36,6 +36,8 @@ namespace Yoji.U3DAILinker.Tests.Agents
                 AgentsFragment = "A_" + toolId
             };
 
+        private static List<IFragmentSource> OneTool() => new List<IFragmentSource> { Src("a", "skill-a", 1) };
+
         [Test]
         public void Sync_TwoTools_WritesBothManagedFiles()
         {
@@ -101,6 +103,104 @@ namespace Yoji.U3DAILinker.Tests.Agents
             var agents = File.ReadAllText(m_Agents).Replace("\r\n", "\n");
             StringAssert.Contains("A_a", agents);
             StringAssert.DoesNotContain("C_a", agents);
+        }
+
+        [Test]
+        public void Sync_WhenClaudeImportsAgentsBesideOwnText_LeavesClaudeUntouched()
+        {
+            const string text = "@AGENTS.md\n\nProject notes for Claude only.\n";
+            File.WriteAllText(m_Claude, text);
+
+            var ok = ManagedFileSync.Sync(m_Claude, m_Agents, new List<IFragmentSource> { Src("a", "skill-a", 1) }, out var error);
+
+            Assert.IsTrue(ok, error);
+            Assert.AreEqual(text, File.ReadAllText(m_Claude));
+            StringAssert.Contains("A_a", File.ReadAllText(m_Agents));
+        }
+
+        [TestCase("")]
+        [TestCase("Text after the block.\n")]
+        public void Sync_WhenClaudeImportsAgents_RemovesTheBlockAnEarlierSyncAdded(string after)
+        {
+            const string before = "@AGENTS.md\n\nProject notes for Claude only.\n";
+            File.WriteAllText(m_Claude, before);
+            Assert.AreEqual(BlockWriteResult.Status.Written, ManagedBlockWriter.Write(m_Claude, "C_a").Outcome);
+            File.AppendAllText(m_Claude, after);
+
+            var ok = ManagedFileSync.Sync(m_Claude, m_Agents, new List<IFragmentSource> { Src("a", "skill-a", 1) }, out var error);
+
+            Assert.IsTrue(ok, error);
+            Assert.AreEqual(before + after, File.ReadAllText(m_Claude));
+        }
+
+        [TestCase("See @AGENTS.md for shared rules.\n")]
+        [TestCase("- @./AGENTS.md\n")]
+        [TestCase("# Project\r\n\r\n@AGENTS.md\r\n\r\nUse `rg`, see <docs>.\r\n")]
+        public void Sync_WhenClaudeImportsAgentsInItsText_WritesNoBlock(string text)
+        {
+            File.WriteAllText(m_Claude, text);
+
+            Assert.IsTrue(ManagedFileSync.Sync(m_Claude, m_Agents, OneTool(), out var error), error);
+
+            Assert.AreEqual(text, File.ReadAllText(m_Claude));
+        }
+
+        // Claude Code does not import from code or comments, so without its own block it would get no rules at all.
+        [TestCase("Shared rules live in `@AGENTS.md`.\n")]
+        [TestCase("Write ``@AGENTS.md`` here.\n")]
+        [TestCase("Import with `a line such as\n@AGENTS.md in\nCLAUDE.md`.\n")]
+        [TestCase("```\n@AGENTS.md\n```\n")]
+        [TestCase("````markdown\n```\n@AGENTS.md\n```\n````\n")]
+        [TestCase("```markdown\n```bash\n@AGENTS.md\n```\n")]
+        [TestCase("```x``` is a span.\n\n```\n@AGENTS.md\n```\n")]
+        [TestCase("~~~md\n@AGENTS.md\n")]
+        [TestCase("> ```\n> @AGENTS.md\n> ```\n")]
+        [TestCase("1. ```\n   @AGENTS.md\n   ```\n")]
+        [TestCase("    @AGENTS.md\n")]
+        [TestCase("-     @AGENTS.md\n")]
+        [TestCase("  \t@AGENTS.md\n")]
+        [TestCase("<!--\n@AGENTS.md\n-->\n")]
+        [TestCase("@AGENTS.md<!-- not closed\n\nnotes\n")]
+        [TestCase("mail@AGENTS.md or @AGENTS.md.bak\n")]
+        [TestCase("Notes\n<!-- u3d-ai-linker:start -->\n@AGENTS.md\n<!-- u3d-ai-linker:end -->\n")]
+        public void Sync_WhenAgentsIsNotReallyImported_WritesTheBlockOnce(string text)
+        {
+            File.WriteAllText(m_Claude, text);
+
+            Assert.IsTrue(ManagedFileSync.Sync(m_Claude, m_Agents, OneTool(), out var error), error);
+            var first = File.ReadAllText(m_Claude);
+            Assert.IsTrue(ManagedFileSync.Sync(m_Claude, m_Agents, OneTool(), out error), error);
+
+            StringAssert.Contains("C_a", first);
+            Assert.AreEqual(first, File.ReadAllText(m_Claude), "a second sync must not flip the result");
+        }
+
+        [TestCase("last note", "\nafter\n", "last note\nafter\n")]
+        [TestCase("last note", "after\n", "last note\nafter\n")]
+        [TestCase("last note\n", "after\n", "last note\nafter\n")]
+        [TestCase("last note\n", "", "last note\n")]
+        public void Sync_RemovingABlock_NeverJoinsTheTextAroundIt(string before, string after, string expected)
+        {
+            File.WriteAllText(m_Claude, "@AGENTS.md\n" + before + "<!-- u3d-ai-linker:start -->\nold\n<!-- u3d-ai-linker:end -->" + after);
+
+            Assert.IsTrue(ManagedFileSync.Sync(m_Claude, m_Agents, OneTool(), out var error), error);
+
+            Assert.AreEqual("@AGENTS.md\n" + expected, File.ReadAllText(m_Claude));
+        }
+
+        [Test]
+        public void Sync_WhenAgentsCannotBeWritten_KeepsTheClaudeBlock()
+        {
+            File.WriteAllText(m_Claude, "@AGENTS.md\n");
+            ManagedBlockWriter.Write(m_Claude, "C_a");
+            var before = File.ReadAllText(m_Claude);
+            File.WriteAllText(m_Agents, "<!-- u3d-ai-linker:start -->\nstray\n");
+
+            var ok = ManagedFileSync.Sync(m_Claude, m_Agents, OneTool(), out var error);
+
+            Assert.IsFalse(ok);
+            StringAssert.Contains("AGENTS.md", error);
+            Assert.AreEqual(before, File.ReadAllText(m_Claude));
         }
     }
 }

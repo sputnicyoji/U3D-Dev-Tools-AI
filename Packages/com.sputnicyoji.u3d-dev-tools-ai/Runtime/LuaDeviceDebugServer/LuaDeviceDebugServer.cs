@@ -140,11 +140,12 @@ namespace Yoji.LuaDeviceDebug
 
         private void AcceptLoop()
         {
-            while (m_Running && m_Listener != null)
+            var listener = m_Listener; // Stop clears the field from another thread
+            while (m_Running && listener != null)
             {
                 try
                 {
-                    var client = m_Listener.AcceptTcpClient();
+                    var client = listener.AcceptTcpClient();
                     ThreadPool.QueueUserWorkItem(_ => HandleClient(client));
                 }
                 catch (SocketException)
@@ -152,9 +153,9 @@ namespace Yoji.LuaDeviceDebug
                     if (m_Running) Debug.LogWarning("[LuaDeviceDebug] listener socket interrupted");
                     break;
                 }
-                catch (ObjectDisposedException)
+                catch (InvalidOperationException)
                 {
-                    break;
+                    break; // the listener was stopped; ObjectDisposedException is one of these too
                 }
             }
         }

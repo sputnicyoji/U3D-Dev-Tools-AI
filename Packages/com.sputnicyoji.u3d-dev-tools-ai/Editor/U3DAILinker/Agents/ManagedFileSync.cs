@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace Yoji.U3DAILinker.Agents
 {
@@ -31,16 +32,6 @@ namespace Yoji.U3DAILinker.Agents
                 return false;
             }
 
-            if (!IsAgentsImportStub(claudePath))
-            {
-                var claudeWrite = ManagedBlockWriter.Write(claudePath, claudeMerge.Body);
-                if (claudeWrite.IsConflict)
-                {
-                    error = FileName(claudePath) + ": " + claudeWrite.Message;
-                    return false;
-                }
-            }
-
             var agentsWrite = ManagedBlockWriter.Write(agentsPath, agentsMerge.Body);
             if (agentsWrite.IsConflict)
             {
@@ -48,13 +39,37 @@ namespace Yoji.U3DAILinker.Agents
                 return false;
             }
 
+            // A CLAUDE.md that imports AGENTS.md gets the block from there; its own copy would load the same rules twice.
+            // AGENTS.md is written first, so the copy here is only removed once the other one exists.
+            var claudeWrite = ImportsAgents(claudePath)
+                ? ManagedBlockWriter.Remove(claudePath)
+                : ManagedBlockWriter.Write(claudePath, claudeMerge.Body);
+            if (claudeWrite.IsConflict)
+            {
+                error = FileName(claudePath) + ": " + claudeWrite.Message;
+                return false;
+            }
+
             error = null;
             return true;
         }
 
-        private static bool IsAgentsImportStub(string path)
-            => File.Exists(path)
-               && string.Equals(File.ReadAllText(path).Trim(), "@AGENTS.md", System.StringComparison.Ordinal);
+        // Claude Code imports "@path" from text but not from code. A missed import only repeats the rules, a wrong match
+        // leaves Claude without any, so this does not try to parse Markdown: only whole lines above the first character
+        // that can open code, HTML or a comment count, and of those none that may be indented code.
+        private static readonly Regex s_CodeOrHtml = new Regex("[`<]|~~~");
+        private static readonly Regex s_AgentsImport = new Regex(@"^(?!.*( {4}|\t)).*(?<!\S)@(\./)?AGENTS\.md(?!\S)", RegexOptions.Multiline);
+
+        private static bool ImportsAgents(string path)
+        {
+            if (!File.Exists(path))
+                return false;
+            var text = File.ReadAllText(path);
+            var end = s_CodeOrHtml.Match(text);
+            if (end.Success)
+                text = text.Substring(0, text.LastIndexOf('\n', end.Index) + 1);
+            return s_AgentsImport.IsMatch(text);
+        }
 
         private static string FileName(string path) => Path.GetFileName(path);
     }
