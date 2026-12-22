@@ -6,7 +6,7 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 ## Unreleased
 
 ### Added
-- `tools/run-editmode.py` runs PlayMode tests with `--mode PlayMode` (without `-nographics`) and filters tests in either mode with `--test-filter <regex>`.
+- `tools/run-editmode.py --test-filter <regex>` also filters EditMode runs; before, only `run-playmode.ps1` had a filter.
 - CI: a GitHub Actions workflow (`.github/workflows/ci.yml`, on push and pull request) runs `python tools/verify-repo.py`. Unity tests still run locally.
 - Tests: PlayMode `UiObserverHttpTests.HttpAct_ClicksOffCentreButtonInGameFrame` posts `/ui/act` over HTTP with a 1080x1920 Game view and checks that an off-centre button is clicked once at its snapshot centre and that a button past the right edge is refused as `offscreen`.
 
@@ -15,7 +15,7 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 - The bundled test-runner client (`client.py recompile`) and `references/run-e2e.py` call `/recompile` with POST. Copies from 0.2.28 and earlier use GET and now get 400, so sync or reinstall the skills with the package.
 - **Breaking:** lua-device-debug rejects requests whose Host name is not `127.0.0.1`, `localhost` or `[::1]` with 403 `HOST_REJECTED`. Any port is accepted, so adb forwarding keeps working. This blocks DNS rebinding, which the Editor services already got from `HttpListener`.
 - **Breaking:** the PowerShell and shell scripts are replaced by Python 3.8+ scripts that run on Windows, macOS and Linux:
-  - `tools/run-editmode.py` replaces `run-editmode.ps1` and `run-playmode.ps1`, and also finds Editors in the macOS Unity Hub folder.
+  - `tools/run-editmode.py` replaces `run-editmode.ps1` and, with `--mode PlayMode`, `run-playmode.ps1`, and also finds Editors in the macOS Unity Hub folder.
   - `tools/check-u3d-linker-stable.py` replaces `check-u3d-linker-stable.ps1` with the same checks.
   - `Agent~/install_skills.py [skill ...]` replaces the per-skill `install.ps1` and `install.sh`. It installs into `~/.agents/skills` and `~/.claude/skills` as they did; `--home <dir>` picks another home folder and `--dest <dir>` a single skills folder.
   - `unity-ui-observe` evidence is saved with `python evidence.py act|shot` on every platform.
