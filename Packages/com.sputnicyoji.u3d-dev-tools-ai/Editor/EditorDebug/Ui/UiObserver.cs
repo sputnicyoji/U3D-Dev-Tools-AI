@@ -113,7 +113,7 @@ namespace Yoji.EditorDebug.Ui
                     ["scene"] = SceneManager.GetActiveScene().name,
                     ["playing"] = EditorApplication.isPlaying,
                     ["screen"] = new JObject { ["w"] = ctx.Width, ["h"] = ctx.Height },
-                    ["safeArea"] = ctx.RectJson(Screen.safeArea),
+                    ["safeArea"] = ctx.RectJson(ctx.SafeArea),
                     ["eventSystemPresent"] = eventSystem != null,
                     ["currentSelected"] = selected != null ? ctx.IdOf(selected.transform) : null,
                 },

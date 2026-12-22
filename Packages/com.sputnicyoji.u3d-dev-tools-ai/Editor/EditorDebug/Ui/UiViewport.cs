@@ -164,7 +164,7 @@ namespace Yoji.EditorDebug.Ui
             var state = new JObject
             {
                 ["screen"] = new JObject { ["w"] = ctx.Width, ["h"] = ctx.Height },
-                ["safeArea"] = ctx.RectJson(Screen.safeArea),
+                ["safeArea"] = ctx.RectJson(ctx.SafeArea),
                 ["selectedIndex"] = selected,
                 ["customSlotActive"] = slotIndex >= 0,
             };
@@ -205,6 +205,7 @@ namespace Yoji.EditorDebug.Ui
 
         private static void RepaintGameView(EditorWindow view)
         {
+            view.ShowTab(); // a Game view behind another tab never applies a new size
             view.Repaint();
             InternalEditorUtility.RepaintAllViews();
             if (EditorApplication.isPlaying)

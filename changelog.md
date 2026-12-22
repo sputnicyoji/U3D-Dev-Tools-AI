@@ -26,6 +26,8 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 
 ### Fixed
 - editor-debug: the planning step of a world or cell `/ui/act` runs in the Play Mode game frame, as canvas acts have since 0.2.24, so its screen-bounds and UI-cover checks use the Game view's size. A world gesture started while the Editor is paused now fails at once instead of returning `timeout` after 20 s.
+- editor-debug: `/ui/snapshot`, `/ui/hit` and `/ui/viewport` use the Game view's size in Edit mode. They read `Screen`, which outside a player frame is whichever Editor window is current (for example 3024x60), so `meta.screen` and `safeArea` were wrong, `rect.y` could be negative and `hitTop` `false` for a clickable control.
+- editor-debug: `/ui/viewport` brings the Game view's tab to the front. Behind another tab (the default layout puts it behind the Scene view) it never applied the new size, and the request still answered `ok` with the old one.
 - editor-debug: `/ui/act` world targets resolved by `iid` use the same version-branched object lookup as `/invoke`, removing a CS0618 warning on Unity 6000.3.
 - test-runner: jobs still `running` when the service starts after a domain reload are marked `error` ("orphaned: a domain reload dropped this run's tracking before it reported a result"). Before, `/test-status` reported them as `running` forever.
 - test-runner: a PlayMode run saves the Enter Play Mode settings it overrides to `Library/TestRunnerMCP/playmode-settings-backup.json`, and the next service start restores them if the override is still live. A domain reload or Editor crash during the run no longer leaves `DisableDomainReload` in the project settings. The override is also no longer saved to `ProjectSettings/EditorSettings.asset`; before, it stayed in the file after the run until the Editor next saved its settings.
@@ -37,6 +39,7 @@ This log starts with the single-package release, 0.2.0. Release dates follow Git
 - `tools/run-editmode.py` reports a missing result XML as a license failure (exit 5) only for exit code 199 or a licensing timeout/abort line. The PowerShell script also matched the `LicensingClient` handshake that every log contains, so compile failures were reported as license failures.
 - `tools/run-editmode.py` kills an Editor that hangs in shutdown after writing its results, in EditMode as well as PlayMode, and reports the results. `run-editmode.ps1` waited for the timeout and discarded them (seen with Unity 2022.3).
 - `tools/run-editmode.py` stops (exit 3) when a running Unity holds `Temp/UnityLockfile`. The PowerShell scripts always tried to delete the file.
+- `tools/run-editmode.py` no longer reports a green run as failed because a test was ignored (Unity's overall result is then `Skipped:Ignored`).
 - `tools/run-editmode.py` exits 2 when no test ran, so a `--test-filter` that matches nothing no longer looks green.
 - U3D AI Linker: on macOS and Linux an `AgentRootRelativePath` that resolves to `/` is refused with "cannot resolve to filesystem root" instead of a bare `ArgumentException` from `Path.GetPathRoot`.
 - Tests: `UiObserverHttpTests` TearDown removes the Game view size it added by its total index, as `GameViewSizeGroup.RemoveCustomSize` expects, instead of failing with `Invalid index` and leaving the size in the user's Unity preferences.

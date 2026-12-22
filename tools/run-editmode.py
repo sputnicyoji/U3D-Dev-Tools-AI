@@ -204,10 +204,11 @@ def run_unity(unity: Path, project: Path, results_xml: Path, log_file: Path, tim
     say("")
     say(f"[run-editmode] ===== RESULT: {result} =====")
     say(f"[run-editmode] total={total} passed={run.get('passed')} failed={failed} skipped={run.get('skipped')}")
-    if total == 0:
-        say("[run-editmode] no test ran (a --test-filter that matches nothing, or no tests for this mode)")
+    if total == 0 or (result.startswith("Skipped") and run.get("passed") == "0"):
+        say("[run-editmode] no test ran (a --test-filter that matches nothing or only skipped tests, or no tests for this mode)")
         return 2
-    if failed > 0 or result != "Passed":
+    # One ignored test turns the overall result of a green run into "Skipped:Ignored".
+    if failed > 0 or not result.startswith(("Passed", "Skipped")):
         say("[run-editmode] failing tests:")
         for case in run.iter("test-case"):
             if case.get("result") == "Failed":
