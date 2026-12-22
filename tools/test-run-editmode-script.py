@@ -6,6 +6,7 @@
 - A missing result XML with a healthy licensing handshake in the log is a compile failure.
 - Temp/UnityLockfile is removed only when no Unity holds it.
 - --mode PlayMode runs without -nographics, --test-filter reaches Unity, and zero tests is not green.
+- Test output the console encoding cannot represent does not crash the runner.
 - A PlayMode Editor that hangs after writing its results is killed and its results still count.
 """
 from __future__ import annotations
@@ -42,6 +43,12 @@ if mode == "compile":
                    "[Licensing::Module] LicensingClient has failed validation; ignoring\n"
                    "Assets/Broken.cs(3,5): error CS0103: The name 'x' does not exist in the current context\n")
     sys.exit(1)
+if mode == "fail":
+    pathlib.Path(arg("-testResults")).write_text(
+        '<?xml version="1.0" encoding="utf-8"?><test-run total="1" passed="0" failed="1" skipped="0" result="Failed">'
+        '<test-case fullname="My.Test" result="Failed"><failure><message>\u5931\u8d25</message></failure></test-case></test-run>',
+        encoding="utf-8")
+    sys.exit(2)
 # simulate an Editor upgrade rewriting ProjectSettings, then a passing run
 (project / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 9999.0.0f1\n")
 (project / "ProjectSettings" / "ProjectSettings.asset").write_text("upgraded\n")
@@ -80,9 +87,9 @@ def make_sandbox() -> tuple[Path, Path]:
     return tmp, project
 
 
-def run(tmp: Path, project: Path, mode: str, *extra: str) -> subprocess.CompletedProcess:
+def run(tmp: Path, project: Path, mode: str, *extra: str, **extra_env: str) -> subprocess.CompletedProcess:
     (editor_dir(tmp) / "mode.txt").write_text(mode)
-    env = dict(os.environ, U3D_EDITOR_ROOTS=str(tmp / "Editors"))
+    env = dict(os.environ, U3D_EDITOR_ROOTS=str(tmp / "Editors"), **extra_env)
     env.pop("UNITY_EXE", None)
     env.pop("UNITY_EDITOR_PATH", None)
     return subprocess.run(
@@ -189,6 +196,17 @@ def test_a_run_without_tests_is_not_green() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_failure_text_outside_the_console_encoding_does_not_crash() -> None:
+    tmp, project = make_sandbox()
+    try:
+        result = run(tmp, project, "fail", PYTHONIOENCODING="cp1252")  # a piped stdout on Western Windows
+        out = result.stdout + result.stderr
+        assert result.returncode == 2, out
+        assert "FAIL: My.Test" in out and "??" in out, out
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_hung_playmode_shutdown_is_killed_and_results_still_count() -> None:
     if os.name == "nt":
         return  # Unity.cmd: killing cmd.exe would leave the fake Unity sleeping
@@ -215,6 +233,7 @@ if __name__ == "__main__":
         test_stale_lockfile_is_removed_but_a_held_one_stops_the_run,
         test_playmode_keeps_graphics_and_forwards_the_filter,
         test_a_run_without_tests_is_not_green,
+        test_failure_text_outside_the_console_encoding_does_not_crash,
         test_hung_playmode_shutdown_is_killed_and_results_still_count,
     ]:
         test()

@@ -220,6 +220,7 @@ def run_unity(unity: Path, project: Path, results_xml: Path, log_file: Path, tim
 
 
 def main() -> int:
+    sys.stdout.reconfigure(errors="replace")  # piped Windows stdout uses the ANSI code page; test messages may not fit it
     parser = argparse.ArgumentParser(description="Run Unity EditMode or PlayMode tests in batchmode for a TestProject.")
     parser.add_argument("--project", required=True)
     parser.add_argument("--mode", choices=["EditMode", "PlayMode"], default="EditMode")
