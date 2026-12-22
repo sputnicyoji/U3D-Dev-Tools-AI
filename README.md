@@ -211,7 +211,7 @@ Without either, the script looks for the project's Editor version in the default
 - Supported Unity range: Unity 2022.3 LTS through Unity 6000.3.x.
 - Validated Editor versions: Unity 2022.3.62f2c1 and Unity 6000.3.12f1 (earlier releases); Unity 2022.3.62f3c1 and Unity 6000.3.13f1 on macOS arm64 (2026-11-28).
 - Unity 6000.4 and newer are unverified. Unity 6000.5 is known incompatible: it turns the obsolete `InstanceID` APIs into compile errors, and `editor-debug` has not yet migrated to `EntityId`.
-- Python 3.8 or newer for agent clients.
+- Python 3.8 or newer for agent clients. Commands are written with `python`; use `python3` where only that name exists, as is usual on macOS.
 - Git on the machine that installs Git URL UPM packages.
 - Android SDK platform tools for Android `lua-device-debug` forwarding.
 - Agent skill sync links skills with directory junctions on Windows and symlinks on macOS and Linux. The symlink path is not yet verified in a macOS or Linux Editor.
