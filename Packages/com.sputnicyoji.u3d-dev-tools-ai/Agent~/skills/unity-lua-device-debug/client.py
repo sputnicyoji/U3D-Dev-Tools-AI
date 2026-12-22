@@ -21,6 +21,8 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 21894
 LEGACY_PORTS = (21894,)
 SERVICE_ID = "unity-lua-device-debug"
+# An Editor that starts a domain reload cuts pending requests off with an empty HTTP 200.
+NOT_JSON = "the reply is not JSON; the Editor is probably reloading scripts. Poll ping until the service is back; this request may not have run"
 
 
 def emit(payload: dict[str, Any]) -> None:
@@ -107,6 +109,8 @@ def post_json(
         return 0, transport_error("CONNECTION_FAILED", str(exc.reason), port, source)
     except (TimeoutError, OSError) as exc:
         return 0, transport_error("CONNECTION_FAILED", str(exc), port, source)
+    except ValueError:
+        return 0, transport_error("BAD_JSON", NOT_JSON, port, source)
 
 
 def request_payload() -> dict[str, Any]:

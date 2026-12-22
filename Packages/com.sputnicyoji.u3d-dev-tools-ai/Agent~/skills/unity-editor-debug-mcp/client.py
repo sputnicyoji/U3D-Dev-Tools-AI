@@ -23,6 +23,8 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 21891
 LEGACY_PORTS = (21891, 21892, 21893)
 SERVICE_ID = "unity-editor-debug-mcp"
+# An Editor that starts a domain reload cuts pending requests off with an empty HTTP 200.
+NOT_JSON = "the reply is not JSON; the Editor is probably reloading scripts. Poll ping until the service is back; this request may not have run"
 
 
 def endpoint_context(port: int | None, source: str | None) -> dict[str, Any]:
@@ -87,6 +89,8 @@ def http_post(
         return error_response("URLError", str(e.reason), port=port, source=source)
     except (TimeoutError, OSError) as e:
         return error_response(e.__class__.__name__, str(e), port=port, source=source)
+    except ValueError as e:
+        return error_response(e.__class__.__name__, NOT_JSON, port=port, source=source)
 
 
 def http_get(
@@ -104,6 +108,8 @@ def http_get(
         return error_response("URLError", str(e.reason), port=port, source=source)
     except (TimeoutError, OSError) as e:
         return error_response(e.__class__.__name__, str(e), port=port, source=source)
+    except ValueError as e:
+        return error_response(e.__class__.__name__, NOT_JSON, port=port, source=source)
 
 
 def endpoint(args: argparse.Namespace) -> tuple[str, int, str]:

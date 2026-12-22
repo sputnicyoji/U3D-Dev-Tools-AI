@@ -22,6 +22,8 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 21891
 LEGACY_PORTS = (21891, 21892, 21893)
 SERVICE_ID = "unity-editor-debug-mcp"
+# An Editor that starts a domain reload cuts pending requests off with an empty HTTP 200.
+NOT_JSON = "the reply is not JSON; the Editor is probably reloading scripts. Poll guide until the service is back; this request may not have run"
 
 
 def get(args: argparse.Namespace, path: str, query: dict[str, Any]) -> dict[str, Any]:
@@ -45,8 +47,8 @@ def request(args: argparse.Namespace, path: str, data: bytes | None, *, socket_t
     try:
         with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
-        reason = getattr(e, "reason", e)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+        reason = NOT_JSON if isinstance(e, ValueError) else getattr(e, "reason", e)
         return {"ok": False, "error": {"type": e.__class__.__name__, "message": str(reason),
                                        "context": {"port": port, "source": source}}}
 

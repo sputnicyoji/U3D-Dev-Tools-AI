@@ -19,6 +19,8 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 21890
 LEGACY_PORTS = (21890, 21896, 21897)
 SERVICE_ID = "test-runner-mcp"
+# An Editor that starts a domain reload cuts pending requests off with an empty HTTP 200.
+NOT_JSON = "the reply is not JSON; the Editor is probably reloading scripts. Poll ping until the service is back; this request may not have run"
 
 
 def error_body(message: str, port: int | None, source: str | None) -> dict[str, Any]:
@@ -52,6 +54,8 @@ def http_get(url: str, timeout: float, *, port: int | None = None, source: str |
         return 0, error_body(str(e.reason), port, source)
     except (TimeoutError, OSError) as e:
         return 0, error_body(str(e), port, source)
+    except ValueError:
+        return 0, error_body(NOT_JSON, port, source)
 
 
 def http_post(
@@ -78,6 +82,8 @@ def http_post(
         return 0, error_body(str(e.reason), port, source)
     except (TimeoutError, OSError) as e:
         return 0, error_body(str(e), port, source)
+    except ValueError:
+        return 0, error_body(NOT_JSON, port, source)
 
 
 def endpoint(a: argparse.Namespace) -> tuple[str, int, str]:
