@@ -17,7 +17,7 @@ Add the package from Git URL:
 ```json
 {
   "dependencies": {
-    "com.sputnicyoji.u3d-dev-tools-ai": "https://github.com/sputnicyoji/U3D-Dev-Tools-AI.git?path=/Packages/com.sputnicyoji.u3d-dev-tools-ai#u3d-dev-tools-ai-v0.2.28"
+    "com.sputnicyoji.u3d-dev-tools-ai": "https://github.com/sputnicyoji/U3D-Dev-Tools-AI.git?path=/Packages/com.sputnicyoji.u3d-dev-tools-ai#u3d-dev-tools-ai-v0.3.0"
   }
 }
 ```
@@ -209,12 +209,12 @@ Without either, the script looks for the project's Editor version in the default
 ## Requirements
 
 - Supported Unity range: Unity 2022.3 LTS through Unity 6000.3.x.
-- Validated Editor versions: Unity 2022.3.62f2c1 and Unity 6000.3.12f1 (earlier releases); Unity 2022.3.62f3c1 and Unity 6000.3.13f1 on macOS arm64 (2026-11-28).
+- Validated Editor versions: Unity 2022.3.62f2c1 and Unity 6000.3.12f1 (earlier releases); Unity 2022.3.62f3c1 and Unity 6000.3.13f1 on macOS arm64 (2026-11-28) and Windows (2026-12-22).
 - Unity 6000.4 and newer are unverified. Unity 6000.5 is known incompatible: it turns the obsolete `InstanceID` APIs into compile errors, and `editor-debug` has not yet migrated to `EntityId`.
 - Python 3.8 or newer for agent clients. Commands are written with `python`; use `python3` where only that name exists, as is usual on macOS.
 - Git on the machine that installs Git URL UPM packages.
 - Android SDK platform tools for Android `lua-device-debug` forwarding.
-- Agent skill sync links skills with directory junctions on Windows and symlinks on macOS and Linux. The symlink path is verified on macOS (Unity 2022.3.62f3c1, 2026-12-22); Linux is untested.
+- Agent skill sync links skills with directory junctions on Windows and symlinks on macOS and Linux. Symlinks are verified on macOS (Unity 2022.3.62f3c1, 2026-12-22) and directory junctions are verified on Windows (Unity 2022.3.62f3c1, Claude Code, and Codex, 2026-12-22); Linux is untested.
 
 ## Security model
 

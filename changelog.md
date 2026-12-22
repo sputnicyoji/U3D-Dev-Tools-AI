@@ -3,7 +3,7 @@
 Notable changes to `com.sputnicyoji.u3d-dev-tools-ai`.
 This log starts with the single-package release, 0.2.0. Release dates follow Git tag timestamps (UTC+8).
 
-## Unreleased
+## [0.3.0] - 2026-12-22
 
 ### Added
 - `tools/run-editmode.py --test-filter <regex>` also filters EditMode runs; before, only `run-playmode.ps1` had a filter.
@@ -273,6 +273,8 @@ Interactions require Play mode and an active EventSystem. Events are injected in
 - Preserve independent internal assemblies while bundling Python clients, skills, and managed agent rule fragments under `Agent~`.
 - Migrate stable/dev registries, test hosts, installation examples, and agent sync to the single package.
 
+[0.3.0]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.28...u3d-dev-tools-ai-v0.3.0
+[0.2.28]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.27...u3d-dev-tools-ai-v0.2.28
 [0.2.27]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.26...u3d-dev-tools-ai-v0.2.27
 [0.2.26]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.25...u3d-dev-tools-ai-v0.2.26
 [0.2.25]: https://github.com/sputnicyoji/U3D-Dev-Tools-AI/compare/u3d-dev-tools-ai-v0.2.24...u3d-dev-tools-ai-v0.2.25
