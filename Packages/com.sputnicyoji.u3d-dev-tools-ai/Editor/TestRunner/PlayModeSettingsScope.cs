@@ -13,7 +13,7 @@ namespace Yoji.TestRunner
         public EnterPlayModeOptions Options;
     }
 
-    /// TR-1a: a PlayMode run temporarily adds DisableDomainReload to the persisted EditorSettings.
+    /// TR-1a: a PlayMode run temporarily adds DisableDomainReload to the live EditorSettings, not to the file on disk.
     /// The originals are kept in memory for the normal path and in a backup file, so a run cut off by a
     /// domain reload or an editor crash (both drop the memory copy) is undone when the service starts again.
     /// The file lives under Library, not Temp: Unity empties Temp when it opens the project, Library survives.
@@ -21,10 +21,10 @@ namespace Yoji.TestRunner
     {
         private readonly string m_BackupPath;
         private readonly Func<PlayModeSettings> m_Read;
-        private readonly Action<PlayModeSettings> m_Write;
+        private readonly Action<PlayModeSettings, bool> m_Write; // bool: temporary, must not be saved to disk
         private PlayModeSettings m_Saved;
 
-        public PlayModeSettingsScope(string backupPath, Func<PlayModeSettings> read, Action<PlayModeSettings> write)
+        public PlayModeSettingsScope(string backupPath, Func<PlayModeSettings> read, Action<PlayModeSettings, bool> write)
         {
             m_BackupPath = backupPath;
             m_Read = read;
@@ -38,10 +38,16 @@ namespace Yoji.TestRunner
                 Enabled = EditorSettings.enterPlayModeOptionsEnabled,
                 Options = EditorSettings.enterPlayModeOptions,
             },
-            s =>
+            (s, temporary) =>
             {
                 EditorSettings.enterPlayModeOptionsEnabled = s.Enabled;
                 EditorSettings.enterPlayModeOptions = s.Options;
+                // The Test Framework calls AssetDatabase.SaveAssets when a PlayMode run starts. That skips settings that
+                // are not dirty, so the override never reaches disk. The restore marks them dirty again, so changes the
+                // user had not saved yet are still saved later.
+                foreach (var asset in AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/EditorSettings.asset"))
+                    if (temporary) EditorUtility.ClearDirty(asset);
+                    else EditorUtility.SetDirty(asset);
             });
 
         /// Saves the originals (memory, then file) before overriding, so a crash between the two cannot lose them.
@@ -50,7 +56,7 @@ namespace Yoji.TestRunner
             // A pending snapshot or backup already holds the user's value; the live settings may be our override.
             m_Saved = m_Saved ?? LoadPendingBackup() ?? m_Read();
             WriteBackup(m_Saved);
-            m_Write(Override(m_Saved));
+            m_Write(Override(m_Saved), true);
         }
 
         /// Puts the originals back and drops the backup (a stale one too); writes nothing when nothing is pending.
@@ -58,7 +64,7 @@ namespace Yoji.TestRunner
         {
             var original = m_Saved ?? LoadPendingBackup();
             m_Saved = null;
-            if (original != null) m_Write(original);
+            if (original != null) m_Write(original, false);
             if (!File.Exists(m_BackupPath)) return;
             try { File.Delete(m_BackupPath); }
             catch (Exception e) { Debug.LogWarning("[TestRunnerMCP] could not delete the Play Mode settings backup: " + e.Message); }

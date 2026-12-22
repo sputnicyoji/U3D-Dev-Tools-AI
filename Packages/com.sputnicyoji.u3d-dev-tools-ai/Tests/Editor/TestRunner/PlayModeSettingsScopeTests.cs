@@ -12,6 +12,7 @@ namespace Yoji.TestRunner.Tests
         private bool m_Enabled;
         private EnterPlayModeOptions m_Options;
         private int m_Writes;
+        private bool m_Temporary;
 
         [SetUp] public void SetUp()
         {
@@ -31,7 +32,7 @@ namespace Yoji.TestRunner.Tests
         private PlayModeSettingsScope New() => new PlayModeSettingsScope(
             m_BackupPath,
             () => new PlayModeSettings { Enabled = m_Enabled, Options = m_Options },
-            s => { m_Enabled = s.Enabled; m_Options = s.Options; m_Writes++; });
+            (s, temporary) => { m_Enabled = s.Enabled; m_Options = s.Options; m_Temporary = temporary; m_Writes++; });
 
         private void AssertOriginals()
         {
@@ -45,10 +46,12 @@ namespace Yoji.TestRunner.Tests
             scope.Apply();
             Assert.IsTrue(m_Enabled);
             Assert.AreEqual(EnterPlayModeOptions.DisableSceneReload | EnterPlayModeOptions.DisableDomainReload, m_Options);
+            Assert.IsTrue(m_Temporary, "the override must not be saved to disk");
             Assert.IsTrue(File.Exists(m_BackupPath));
 
             scope.Restore();
             AssertOriginals();
+            Assert.IsFalse(m_Temporary);
             Assert.IsFalse(File.Exists(m_BackupPath));
         }
 
